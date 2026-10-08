@@ -267,14 +267,7 @@ Phase 4: Sari-Sari Store Specializations & Advanced Features (P3)
 
 ## 🛠️ Phase 6: Developer Tooling, Version Control & DevOps
 
-- [ ] **Git Repository Initialization & Clean `.gitignore` Setup (`DEV-01`)**
+- [x] **Git Repository Initialization & Clean `.gitignore` Setup (`DEV-01`)**
   - **Objective**: Establish version control for TindaTrack v2 to enable checkpoint commits, history audit, rollbacks, and multi-developer collaboration.
-  - **Tasks**:
-    - Harden `.gitignore` to prevent committing sensitive or generated files:
-      - `android/local.properties` (device-specific SDK paths)
-      - `android/.gradle/` and `.gradle/` (build caches)
-      - `*.db`, `*.sqlite` (local SQLite databases containing test data)
-      - Keystores, signing keys, and `.env` configs.
-    - Initialize local repository via `git init -b main`.
-    - Stage project source tree and create the foundational commit (`feat: baseline TindaTrack v2.0 with Phase 0-3 optimizations`).
-    - (Optional) Configure remote repository origin (GitHub/GitLab) for cloud source backup.
+  - **Status**: Completed (`main` branch initialized, `.gitignore` hardened against local SDK properties, gradle caches, and SQLite databases, initial root commit `bb1c144` created across 74 project files).
+  - (Optional) Configure remote repository origin (GitHub/GitLab) for cloud source backup whenever desired.
