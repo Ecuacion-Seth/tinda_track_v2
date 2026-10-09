@@ -4,6 +4,9 @@ import 'package:provider/provider.dart';
 
 import '../models/item.dart';
 import '../providers/inventory_provider.dart';
+import '../utils/formatters.dart';
+import '../widgets/dialogs/restock_dialog.dart';
+import '../widgets/dialogs/unpack_tingi_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/low_stock_badge.dart';
 import 'add_item_screen.dart';
@@ -226,7 +229,7 @@ class _ItemTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final priceText = '\u20B1${item.price.toStringAsFixed(2)}';
+    final priceText = AppFormatters.peso(item.price);
 
     return Dismissible(
       key: ValueKey('item-${item.id}'),
@@ -457,7 +460,7 @@ class _ItemTile extends StatelessWidget {
     // The dialog widget owns its controller; it pops with the added quantity.
     final added = await showDialog<int>(
       context: context,
-      builder: (_) => _RestockDialog(item: item),
+      builder: (_) => RestockDialog(item: item),
     );
 
     if (added == null || !context.mounted) return;
@@ -505,7 +508,7 @@ class _ItemTile extends StatelessWidget {
 
     final boxes = await showDialog<int>(
       context: context,
-      builder: (_) => _UnpackTingiDialog(childItem: item, parentItem: parent!),
+      builder: (_) => UnpackTingiDialog(childItem: item, parentItem: parent!),
     );
 
     if (boxes == null || boxes <= 0 || !context.mounted) return;
@@ -534,182 +537,5 @@ class _ItemTile extends StatelessWidget {
         ),
       );
     }
-  }
-}
-
-/// Restock quantity dialog. Owns its text controller so it is disposed only
-/// after the dialog route has fully exited (avoids use-after-dispose during
-/// the closing animation).
-class _RestockDialog extends StatefulWidget {
-  final Item item;
-
-  const _RestockDialog({required this.item});
-
-  @override
-  State<_RestockDialog> createState() => _RestockDialogState();
-}
-
-class _RestockDialogState extends State<_RestockDialog> {
-  final _controller = TextEditingController();
-  final _formKey = GlobalKey<FormState>();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (_formKey.currentState!.validate()) {
-      Navigator.of(context).pop(int.parse(_controller.text));
-    } else {
-      HapticFeedback.heavyImpact();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('Restock ${widget.item.name}'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Current stock: ${widget.item.quantity}'),
-            const SizedBox(height: 12),
-            TextFormField(
-              autofocus: true,
-              controller: _controller,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              onFieldSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(
-                labelText: 'Quantity to add',
-                border: OutlineInputBorder(),
-              ),
-              validator: (value) {
-                final qty = int.tryParse(value ?? '');
-                if (qty == null || qty <= 0) {
-                  return 'Enter a number greater than 0';
-                }
-                return null;
-              },
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('Add Stock'),
-        ),
-      ],
-    );
-  }
-}
-
-/// Dialog to break down parent wholesale boxes into retail tingi units.
-class _UnpackTingiDialog extends StatefulWidget {
-  final Item childItem;
-  final Item parentItem;
-
-  const _UnpackTingiDialog({
-    required this.childItem,
-    required this.parentItem,
-  });
-
-  @override
-  State<_UnpackTingiDialog> createState() => _UnpackTingiDialogState();
-}
-
-class _UnpackTingiDialogState extends State<_UnpackTingiDialog> {
-  final _controller = TextEditingController(text: '1');
-  final _formKey = GlobalKey<FormState>();
-  int _boxes = 1;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (_formKey.currentState!.validate()) {
-      Navigator.of(context).pop(_boxes);
-    } else {
-      HapticFeedback.heavyImpact();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final piecesProduced = _boxes * widget.childItem.piecesPerUnit;
-
-    return AlertDialog(
-      title: Text('Unpack for Tingi: ${widget.childItem.name}'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Parent item: ${widget.parentItem.name}\nAvailable boxes: ${widget.parentItem.quantity}',
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Conversion rate: 1 box = ${widget.childItem.piecesPerUnit} pieces',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              autofocus: true,
-              controller: _controller,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              onChanged: (val) {
-                setState(() {
-                  _boxes = int.tryParse(val) ?? 0;
-                });
-              },
-              onFieldSubmitted: (_) => _submit(),
-              decoration: InputDecoration(
-                labelText: 'Number of boxes to unpack',
-                border: const OutlineInputBorder(),
-                helperText: 'Yields +$piecesProduced pcs to ${widget.childItem.name}',
-              ),
-              validator: (value) {
-                final qty = int.tryParse(value ?? '');
-                if (qty == null || qty <= 0) {
-                  return 'Enter at least 1 box';
-                }
-                if (qty > widget.parentItem.quantity) {
-                  return 'Only ${widget.parentItem.quantity} boxes available';
-                }
-                return null;
-              },
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton.icon(
-          icon: const Icon(Icons.unarchive_outlined),
-          onPressed: widget.parentItem.quantity > 0 ? _submit : null,
-          label: const Text('Unpack Box'),
-        ),
-      ],
-    );
   }
 }

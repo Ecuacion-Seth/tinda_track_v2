@@ -5,11 +5,23 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
-/// Raw SQLite layer. All SQL lives here; repositories call into this class.
+import 'daos/customer_dao.dart';
+import 'daos/item_dao.dart';
+import 'daos/sales_dao.dart';
+import 'daos/stock_movement_dao.dart';
+
+/// Raw SQLite layer. Responsible for schema definitions, migrations, seeding,
+/// and coordinating domain-specific Data Access Objects (DAOs).
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
   static Database? _database;
   final _uuid = const Uuid();
+
+  late final ItemDao itemDao = ItemDao(() => database);
+  late final SalesDao salesDao = SalesDao(() => database);
+  late final CustomerDao customerDao = CustomerDao(() => database);
+  late final StockMovementDao stockMovementDao =
+      StockMovementDao(() => database);
 
   DatabaseHelper._init();
 
@@ -108,7 +120,8 @@ class DatabaseHelper {
           'ALTER TABLE sales ADD COLUMN cost_total REAL DEFAULT 0.0',
         );
       }
-      final hasTransactionId = salesCols.any((c) => c['name'] == 'transaction_id');
+      final hasTransactionId =
+          salesCols.any((c) => c['name'] == 'transaction_id');
       if (!hasTransactionId) {
         await db.execute('ALTER TABLE sales ADD COLUMN transaction_id TEXT');
         await db.execute(
@@ -117,9 +130,11 @@ class DatabaseHelper {
       }
       final hasVoided = salesCols.any((c) => c['name'] == 'voided');
       if (!hasVoided) {
-        await db.execute('ALTER TABLE sales ADD COLUMN voided INTEGER DEFAULT 0');
+        await db
+            .execute('ALTER TABLE sales ADD COLUMN voided INTEGER DEFAULT 0');
       }
-      final hasDiscountAmount = salesCols.any((c) => c['name'] == 'discount_amount');
+      final hasDiscountAmount =
+          salesCols.any((c) => c['name'] == 'discount_amount');
       if (!hasDiscountAmount) {
         await db.execute(
           'ALTER TABLE sales ADD COLUMN discount_amount REAL DEFAULT 0.0',
@@ -133,17 +148,22 @@ class DatabaseHelper {
           'ALTER TABLE items ADD COLUMN cost_price REAL DEFAULT 0.0',
         );
       }
-      final hasExpirationDate = itemCols.any((c) => c['name'] == 'expiration_date');
+      final hasExpirationDate =
+          itemCols.any((c) => c['name'] == 'expiration_date');
       if (!hasExpirationDate) {
         await db.execute('ALTER TABLE items ADD COLUMN expiration_date TEXT');
       }
-      final hasParentItemId = itemCols.any((c) => c['name'] == 'parent_item_id');
+      final hasParentItemId =
+          itemCols.any((c) => c['name'] == 'parent_item_id');
       if (!hasParentItemId) {
         await db.execute('ALTER TABLE items ADD COLUMN parent_item_id TEXT');
       }
-      final hasPiecesPerUnit = itemCols.any((c) => c['name'] == 'pieces_per_unit');
+      final hasPiecesPerUnit =
+          itemCols.any((c) => c['name'] == 'pieces_per_unit');
       if (!hasPiecesPerUnit) {
-        await db.execute('ALTER TABLE items ADD COLUMN pieces_per_unit INTEGER DEFAULT 1');
+        await db.execute(
+          'ALTER TABLE items ADD COLUMN pieces_per_unit INTEGER DEFAULT 1',
+        );
       }
 
       await _createCustomerTables(db);
@@ -397,568 +417,147 @@ class DatabaseHelper {
   }
 
   // ------------------------------------------------------------------
-  // Items
+  // Item DAO delegates
   // ------------------------------------------------------------------
 
-  Future<List<Map<String, dynamic>>> getAllItems() async {
-    final db = await database;
-    return db.query('items', orderBy: 'name ASC');
-  }
+  Future<List<Map<String, dynamic>>> getAllItems() => itemDao.getAllItems();
 
   Future<List<Map<String, dynamic>>> getItemsPaged({
     int limit = 50,
     int offset = 0,
     String? categoryId,
     String? query,
-  }) async {
-    final db = await database;
-    final whereClauses = <String>[];
-    final whereArgs = <dynamic>[];
+  }) =>
+      itemDao.getItemsPaged(
+        limit: limit,
+        offset: offset,
+        categoryId: categoryId,
+        query: query,
+      );
 
-    if (categoryId != null && categoryId.isNotEmpty) {
-      whereClauses.add('category_id = ?');
-      whereArgs.add(categoryId);
-    }
-    if (query != null && query.trim().isNotEmpty) {
-      final q = '%${query.trim().toLowerCase()}%';
-      whereClauses.add('(LOWER(name) LIKE ? OR LOWER(barcode) LIKE ?)');
-      whereArgs.addAll([q, q]);
-    }
+  Future<int> getItemsCount({String? categoryId, String? query}) =>
+      itemDao.getItemsCount(categoryId: categoryId, query: query);
 
-    final whereString = whereClauses.isNotEmpty ? whereClauses.join(' AND ') : null;
-    return db.query(
-      'items',
-      where: whereString,
-      whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
-      orderBy: 'name ASC',
-      limit: limit,
-      offset: offset,
-    );
-  }
+  Future<int> insertItem(Map<String, dynamic> itemMap) =>
+      itemDao.insertItem(itemMap);
 
-  Future<int> getItemsCount({String? categoryId, String? query}) async {
-    final db = await database;
-    final whereClauses = <String>[];
-    final whereArgs = <dynamic>[];
+  Future<int> updateItem(Map<String, dynamic> itemMap) =>
+      itemDao.updateItem(itemMap);
 
-    if (categoryId != null && categoryId.isNotEmpty) {
-      whereClauses.add('category_id = ?');
-      whereArgs.add(categoryId);
-    }
-    if (query != null && query.trim().isNotEmpty) {
-      final q = '%${query.trim().toLowerCase()}%';
-      whereClauses.add('(LOWER(name) LIKE ? OR LOWER(barcode) LIKE ?)');
-      whereArgs.addAll([q, q]);
-    }
+  Future<int> deleteItem(String id) => itemDao.deleteItem(id);
 
-    final whereString = whereClauses.isNotEmpty ? whereClauses.join(' AND ') : null;
-    final result = await db.rawQuery(
-      'SELECT COUNT(*) as total FROM items${whereString != null ? ' WHERE $whereString' : ''}',
-      whereArgs.isNotEmpty ? whereArgs : null,
-    );
-    return (result.first['total'] as num?)?.toInt() ?? 0;
-  }
+  Future<Map<String, dynamic>?> getItemByBarcode(String barcode) =>
+      itemDao.getItemByBarcode(barcode);
 
-  Future<int> insertItem(Map<String, dynamic> itemMap) async {
-    final db = await database;
-    return db.insert('items', itemMap);
-  }
-
-  Future<int> updateItem(Map<String, dynamic> itemMap) async {
-    final db = await database;
-    return db.update(
-      'items',
-      itemMap,
-      where: 'id = ?',
-      whereArgs: [itemMap['id']],
-    );
-  }
-
-  Future<int> deleteItem(String id) async {
-    final db = await database;
-    return db.delete('items', where: 'id = ?', whereArgs: [id]);
-  }
-
-  Future<Map<String, dynamic>?> getItemByBarcode(String barcode) async {
-    final db = await database;
-    final result = await db.query(
-      'items',
-      where: 'barcode = ?',
-      whereArgs: [barcode],
-      limit: 1,
-    );
-    return result.isNotEmpty ? result.first : null;
-  }
-
-  Future<Map<String, dynamic>?> getItemById(String id) async {
-    final db = await database;
-    final result = await db.query(
-      'items',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
-    );
-    return result.isNotEmpty ? result.first : null;
-  }
+  Future<Map<String, dynamic>?> getItemById(String id) =>
+      itemDao.getItemById(id);
 
   Future<List<Map<String, dynamic>>> searchItemsByKeywords(
     List<String> keywords,
-  ) async {
-    if (keywords.isEmpty) return [];
-    final db = await database;
+  ) =>
+      itemDao.searchItemsByKeywords(keywords);
 
-    final whereClauses = <String>[];
-    final whereArgs = <dynamic>[];
+  Future<List<Map<String, dynamic>>> getExpiringItems({int daysAhead = 7}) =>
+      itemDao.getExpiringItems(daysAhead: daysAhead);
 
-    for (var keyword in keywords) {
-      final cleanKeyword = keyword.trim().toLowerCase();
-      if (cleanKeyword.isEmpty) continue;
+  Future<List<Map<String, dynamic>>> getCategories() =>
+      itemDao.getCategories();
 
-      whereClauses.add('(LOWER(i.name) LIKE ? OR LOWER(c.name) LIKE ?)');
-      whereArgs.addAll(['%$cleanKeyword%', '%$cleanKeyword%']);
-    }
+  Future<int> getTotalItemsCount() => itemDao.getTotalItemsCount();
 
-    if (whereClauses.isEmpty) return [];
+  Future<int> getLowStockCount() => itemDao.getLowStockCount();
 
-    final sql = '''
-      SELECT DISTINCT i.*, c.name as category_name
-      FROM items i
-      LEFT JOIN categories c ON i.category_id = c.id
-      WHERE ${whereClauses.join(' OR ')}
-    ''';
-
-    return db.rawQuery(sql, whereArgs);
-  }
-
-  /// Returns items expiring within [daysAhead] days.
-  Future<List<Map<String, dynamic>>> getExpiringItems({
-    int daysAhead = 7,
-  }) async {
-    final db = await database;
-    final now = DateTime.now();
-    final future = now.add(Duration(days: daysAhead)).toIso8601String();
-    final today = now.toIso8601String().substring(0, 10);
-    return db.rawQuery(
-      '''
-      SELECT * FROM items
-      WHERE expiration_date IS NOT NULL
-        AND expiration_date >= ?
-        AND expiration_date <= ?
-      ORDER BY expiration_date ASC
-      ''',
-      [today, future.substring(0, 10)],
-    );
-  }
+  Future<int> getExpiringItemCount({int daysAhead = 7}) =>
+      itemDao.getExpiringItemCount(daysAhead: daysAhead);
 
   // ------------------------------------------------------------------
-  // Categories
+  // Sales DAO delegates
   // ------------------------------------------------------------------
 
-  Future<List<Map<String, dynamic>>> getCategories() async {
-    final db = await database;
-    return db.query('categories', orderBy: 'name ASC');
-  }
-
-  // ------------------------------------------------------------------
-  // Sales / checkout
-  // ------------------------------------------------------------------
-
-  /// Atomically decrements stock and records sales for each line. All rows
-  /// of one checkout share a single transaction_id so they can be shown and
-  /// voided as one receipt.
   Future<String> processCheckout(
     List<({Map<String, dynamic> itemMap, Map<String, dynamic> saleMap})> ops,
-  ) async {
-    final db = await database;
-    final transactionId = newId();
-    await db.transaction((txn) async {
-      for (final op in ops) {
-        op.saleMap['transaction_id'] = transactionId;
-        if (op.itemMap.isNotEmpty) {
-          // Catalog item — decrement stock.
-          final count = await txn.update(
-            'items',
-            op.itemMap,
-            where: 'id = ? AND quantity >= ?',
-            whereArgs: [op.itemMap['id'], op.saleMap['quantity_sold']],
-          );
-          if (count == 0) {
-            throw StateError(
-              'Insufficient stock for item ${op.itemMap['id']}',
-            );
-          }
-        }
-        await txn.insert('sales', op.saleMap);
+  ) =>
+      salesDao.processCheckout(ops);
 
-        if (op.itemMap.isNotEmpty && op.itemMap['id'] != null) {
-          final qtySold = (op.saleMap['quantity_sold'] as num?)?.toInt() ?? 0;
-          if (qtySold > 0) {
-            final costTotal = (op.saleMap['cost_total'] as num?)?.toDouble() ?? 0.0;
-            await txn.insert('stock_movements', {
-              'id': newId(),
-              'item_id': op.itemMap['id'],
-              'qty_change': -qtySold,
-              'cost_per_unit': costTotal > 0 ? (costTotal / qtySold) : 0.0,
-              'supplier_name': null,
-              'date': op.saleMap['sold_at'] ?? DateTime.now().toIso8601String(),
-              'reason': 'Checkout Sale',
-            });
-          }
-        }
-      }
-    });
-    return transactionId;
-  }
-
-  // ------------------------------------------------------------------
-  // Sales history
-  // ------------------------------------------------------------------
-
-  Future<List<Map<String, dynamic>>> getTransactions({int limit = 100}) async {
-    final db = await database;
-    return db.rawQuery(
-      '''
-      SELECT transaction_id,
-             MAX(sold_at) AS sold_at,
-             SUM(total_price) AS total,
-             COUNT(*) AS line_count
-      FROM sales
-      WHERE voided = 0 AND transaction_id IS NOT NULL
-      GROUP BY transaction_id
-      ORDER BY sold_at DESC
-      LIMIT ?
-    ''',
-      [limit],
-    );
-  }
+  Future<List<Map<String, dynamic>>> getTransactions({int limit = 100}) =>
+      salesDao.getTransactions(limit: limit);
 
   Future<List<Map<String, dynamic>>> getTransactionLines(
     String transactionId,
-  ) async {
-    final db = await database;
-    return db.rawQuery(
-      '''
-      SELECT s.item_id, s.quantity_sold, s.total_price,
-             COALESCE(i.name, 'Deleted item') AS name
-      FROM sales s
-      LEFT JOIN items i ON i.id = s.item_id
-      WHERE s.transaction_id = ? AND s.voided = 0
-      ORDER BY s.rowid ASC
-    ''',
-      [transactionId],
-    );
-  }
+  ) =>
+      salesDao.getTransactionLines(transactionId);
 
-  /// Soft-voids a receipt: flags its lines, restores item stock.
-  /// Returns the number of sale lines affected (0 if unknown id).
-  Future<int> voidTransaction(String transactionId) async {
-    final db = await database;
-    return db.transaction((txn) async {
-      final lines = await txn.query(
-        'sales',
-        columns: ['item_id', 'quantity_sold'],
-        where: 'transaction_id = ? AND voided = 0',
-        whereArgs: [transactionId],
-      );
-      if (lines.isEmpty) return 0;
+  Future<int> voidTransaction(String transactionId) =>
+      salesDao.voidTransaction(transactionId);
 
-      // Aggregate restored quantities per item (skip ad-hoc quick items).
-      final restoreByItem = <String, int>{};
-      for (final line in lines) {
-        final itemId = line['item_id'] as String?;
-        if (itemId == null) continue;
-        final qty = (line['quantity_sold'] as num?)?.toInt() ?? 0;
-        restoreByItem[itemId] = (restoreByItem[itemId] ?? 0) + qty;
-      }
-      for (final entry in restoreByItem.entries) {
-        await txn.execute(
-          'UPDATE items SET quantity = quantity + ? WHERE id = ?',
-          [entry.value, entry.key],
-        );
-        await txn.insert('stock_movements', {
-          'id': newId(),
-          'item_id': entry.key,
-          'qty_change': entry.value,
-          'cost_per_unit': 0.0,
-          'supplier_name': null,
-          'date': DateTime.now().toIso8601String(),
-          'reason': 'Sale Void Restore',
-        });
-      }
+  Future<List<Map<String, dynamic>>> getSalesForExport() =>
+      salesDao.getSalesForExport();
 
-      final count = await txn.update(
-        'sales',
-        {'voided': 1},
-        where: 'transaction_id = ? AND voided = 0',
-        whereArgs: [transactionId],
-      );
-      return count;
-    });
-  }
+  Future<double> getTodaysRevenue() => salesDao.getTodaysRevenue();
 
-  /// Flat sales rows for CSV export.
-  Future<List<Map<String, dynamic>>> getSalesForExport() async {
-    final db = await database;
-    return db.rawQuery('''
-      SELECT s.sold_at, s.transaction_id, COALESCE(i.name, 'Quick Item') AS item_name,
-             c.name AS category_name, i.price AS unit_price,
-             s.quantity_sold, s.total_price, s.voided
-      FROM sales s
-      LEFT JOIN items i ON i.id = s.item_id
-      LEFT JOIN categories c ON c.id = i.category_id
-      ORDER BY s.sold_at ASC
-    ''');
-  }
+  Future<double> getTodaysProfit() => salesDao.getTodaysProfit();
 
-  // ------------------------------------------------------------------
-  // Dashboard queries
-  // ------------------------------------------------------------------
+  Future<List<Map<String, dynamic>>> getSalesLast7Days() =>
+      salesDao.getSalesLast7Days();
 
-  Future<int> getTotalItemsCount() async {
-    final db = await database;
-    return Sqflite.firstIntValue(
-          await db.rawQuery('SELECT COUNT(*) as count FROM items'),
-        ) ??
-        0;
-  }
+  Future<List<Map<String, dynamic>>> getSalesLast28Days() =>
+      salesDao.getSalesLast28Days();
 
-  Future<int> getLowStockCount() async {
-    final db = await database;
-    return Sqflite.firstIntValue(
-          await db.rawQuery(
-            'SELECT COUNT(*) as count FROM items WHERE quantity <= low_stock_threshold',
-          ),
-        ) ??
-        0;
-  }
+  Future<List<Map<String, dynamic>>> getItemVelocity() =>
+      salesDao.getItemVelocity();
 
-  Future<int> getExpiringItemCount({int daysAhead = 7}) async {
-    final db = await database;
-    final future =
-        DateTime.now().add(Duration(days: daysAhead)).toIso8601String();
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    return Sqflite.firstIntValue(
-          await db.rawQuery(
-            '''
-          SELECT COUNT(*) as count FROM items
-          WHERE expiration_date IS NOT NULL
-            AND expiration_date >= ?
-            AND expiration_date <= ?
-          ''',
-            [today, future.substring(0, 10)],
-          ),
-        ) ??
-        0;
-  }
+  Future<List<Map<String, dynamic>>> getSeasonalRecommendations(int month) =>
+      salesDao.getSeasonalRecommendations(month);
 
-  Future<double> getTodaysRevenue() async {
-    final db = await database;
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    final result = await db.rawQuery(
-      'SELECT SUM(total_price) as total FROM sales WHERE voided = 0 AND sold_at LIKE ?',
-      ['$today%'],
-    );
-    final total = result.first['total'];
-    return total != null ? (total as num).toDouble() : 0.0;
-  }
+  Future<Map<String, dynamic>> getMonthlySalesSummary(int year, int month) =>
+      salesDao.getMonthlySalesSummary(year, month);
 
-  /// Today's gross profit = revenue - COGS recorded at sale time.
-  Future<double> getTodaysProfit() async {
-    final db = await database;
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    final result = await db.rawQuery(
-      '''
-      SELECT SUM(s.total_price - COALESCE(s.cost_total, 0)) as profit
-      FROM sales s
-      WHERE s.voided = 0 AND s.sold_at LIKE ?
-      ''',
-      ['$today%'],
-    );
-    final profit = result.first['profit'];
-    return profit != null ? (profit as num).toDouble() : 0.0;
-  }
-
-  Future<List<Map<String, dynamic>>> getSalesLast7Days() async {
-    final db = await database;
-    final sevenDaysAgo = DateTime.now()
-        .subtract(const Duration(days: 6))
-        .toIso8601String()
-        .substring(0, 10);
-    return db.rawQuery(
-      'SELECT sold_at, SUM(total_price) as daily_total FROM sales WHERE voided = 0 AND sold_at >= ? GROUP BY SUBSTR(sold_at, 1, 10) ORDER BY sold_at ASC',
-      [sevenDaysAgo],
-    );
-  }
-
-  Future<List<Map<String, dynamic>>> getSalesLast28Days() async {
-    final db = await database;
-    final pastDate = DateTime.now()
-        .subtract(const Duration(days: 28))
-        .toIso8601String()
-        .substring(0, 10);
-    return db.rawQuery(
-      '''
-      SELECT s.item_id, s.quantity_sold, s.sold_at
-      FROM sales s
-      WHERE s.voided = 0 AND s.sold_at >= ?
-    ''',
-      [pastDate],
-    );
-  }
-
-  Future<List<Map<String, dynamic>>> getItemVelocity() async {
-    final db = await database;
-    final sevenDaysAgo = DateTime.now()
-        .subtract(const Duration(days: 7))
-        .toIso8601String()
-        .substring(0, 10);
-    return db.rawQuery(
-      '''
-      SELECT i.name, i.quantity, COALESCE(SUM(s.quantity_sold), 0) as weekly_sales
-      FROM items i
-      LEFT JOIN sales s ON s.item_id = i.id AND s.voided = 0 AND s.sold_at >= ?
-      GROUP BY i.id
-      ORDER BY weekly_sales DESC
-    ''',
-      [sevenDaysAgo],
-    );
-  }
-
-  Future<List<Map<String, dynamic>>> getSeasonalRecommendations(
-    int month,
-  ) async {
-    final db = await database;
-    int nextMonth = month == 12 ? 1 : month + 1;
-    return db.query(
-      'seasonal_recommendations',
-      where: 'month IN (?, ?)',
-      whereArgs: [month, nextMonth],
-    );
-  }
-
-  // ------------------------------------------------------------------
-  // Monthly report queries
-  // ------------------------------------------------------------------
-
-  Future<Map<String, dynamic>> getMonthlySalesSummary(
-    int year,
-    int month,
-  ) async {
-    final db = await database;
-    final likeString = '$year-${month.toString().padLeft(2, '0')}-%';
-    final res = await db.rawQuery(
-      '''
-      SELECT SUM(total_price) as revenue,
-             SUM(COALESCE(cost_total, 0)) as cogs,
-             SUM(quantity_sold) as units,
-             COUNT(id) as trans_count
-      FROM sales WHERE voided = 0 AND sold_at LIKE ?
-    ''',
-      [likeString],
-    );
-    return res.isNotEmpty ? res.first : {};
-  }
-
-  Future<Map<String, dynamic>?> getTopItemForMonth(int year, int month) async {
-    final db = await database;
-    final likeString = '$year-${month.toString().padLeft(2, '0')}-%';
-    final res = await db.rawQuery(
-      '''
-      SELECT i.name, SUM(s.quantity_sold) as total_qty
-      FROM sales s JOIN items i ON s.item_id = i.id
-      WHERE s.voided = 0 AND s.sold_at LIKE ? GROUP BY s.item_id ORDER BY total_qty DESC LIMIT 1
-    ''',
-      [likeString],
-    );
-    return res.isNotEmpty ? res.first : null;
-  }
+  Future<Map<String, dynamic>?> getTopItemForMonth(int year, int month) =>
+      salesDao.getTopItemForMonth(year, month);
 
   Future<List<Map<String, dynamic>>> getDailySalesForMonth(
     int year,
     int month,
-  ) async {
-    final db = await database;
-    final likeString = '$year-${month.toString().padLeft(2, '0')}-%';
-    return db.rawQuery(
-      '''
-      SELECT SUBSTR(sold_at, 9, 2) as day, SUM(total_price) as daily_total
-      FROM sales WHERE voided = 0 AND sold_at LIKE ? GROUP BY day ORDER BY day ASC
-    ''',
-      [likeString],
-    );
-  }
+  ) =>
+      salesDao.getDailySalesForMonth(year, month);
 
   // ------------------------------------------------------------------
-  // Customers / Utang ledger
+  // Customer DAO delegates
   // ------------------------------------------------------------------
 
-  Future<List<Map<String, dynamic>>> getAllCustomers() async {
-    final db = await database;
-    return db.query('customers', orderBy: 'name ASC');
-  }
+  Future<List<Map<String, dynamic>>> getAllCustomers() =>
+      customerDao.getAllCustomers();
 
-  Future<int> insertCustomer(Map<String, dynamic> customerMap) async {
-    final db = await database;
-    return db.insert('customers', customerMap);
-  }
+  Future<int> insertCustomer(Map<String, dynamic> customerMap) =>
+      customerDao.insertCustomer(customerMap);
 
-  Future<int> updateCustomer(Map<String, dynamic> customerMap) async {
-    final db = await database;
-    return db.update(
-      'customers',
-      customerMap,
-      where: 'id = ?',
-      whereArgs: [customerMap['id']],
-    );
-  }
+  Future<int> updateCustomer(Map<String, dynamic> customerMap) =>
+      customerDao.updateCustomer(customerMap);
 
-  Future<int> deleteCustomer(String id) async {
-    final db = await database;
-    return db.delete('customers', where: 'id = ?', whereArgs: [id]);
-  }
+  Future<int> deleteCustomer(String id) => customerDao.deleteCustomer(id);
 
   Future<List<Map<String, dynamic>>> getDebtLogsForCustomer(
     String customerId,
-  ) async {
-    final db = await database;
-    return db.query(
-      'debt_logs',
-      where: 'customer_id = ?',
-      whereArgs: [customerId],
-      orderBy: 'date DESC',
-    );
-  }
+  ) =>
+      customerDao.getDebtLogsForCustomer(customerId);
 
-  /// Records a charge or payment and atomically updates customer's total_debt.
   Future<void> recordDebtTransaction({
     required String customerId,
     required double amount,
-    required String type, // 'charge' or 'payment'
+    required String type,
     String? transactionId,
     String? note,
-  }) async {
-    final db = await database;
-    final now = DateTime.now().toIso8601String();
-    await db.transaction((txn) async {
-      await txn.insert('debt_logs', {
-        'id': newId(),
-        'customer_id': customerId,
-        'transaction_id': transactionId,
-        'amount': amount,
-        'type': type,
-        'date': now,
-        'note': note,
-      });
-      final delta = type == 'payment' ? -amount : amount;
-      await txn.execute(
-        'UPDATE customers SET total_debt = MAX(0, total_debt + ?) WHERE id = ?',
-        [delta, customerId],
+  }) =>
+      customerDao.recordDebtTransaction(
+        customerId: customerId,
+        amount: amount,
+        type: type,
+        transactionId: transactionId,
+        note: note,
       );
-    });
-  }
 
   // ------------------------------------------------------------------
-  // Stock movements
+  // Stock Movement DAO delegates
   // ------------------------------------------------------------------
 
   Future<void> addStockMovement({
@@ -967,18 +566,14 @@ class DatabaseHelper {
     double costPerUnit = 0.0,
     String? supplierName,
     required String reason,
-  }) async {
-    final db = await database;
-    await db.insert('stock_movements', {
-      'id': newId(),
-      'item_id': itemId,
-      'qty_change': qtyChange,
-      'cost_per_unit': costPerUnit,
-      'supplier_name': supplierName,
-      'date': DateTime.now().toIso8601String(),
-      'reason': reason,
-    });
-  }
+  }) =>
+      stockMovementDao.addStockMovement(
+        itemId: itemId,
+        qtyChange: qtyChange,
+        costPerUnit: costPerUnit,
+        supplierName: supplierName,
+        reason: reason,
+      );
 
   Future<void> recordStockMovement({
     required String itemId,
@@ -986,62 +581,30 @@ class DatabaseHelper {
     double costPerUnit = 0.0,
     String? supplierName,
     required String reason,
-  }) => addStockMovement(
-    itemId: itemId,
-    qtyChange: qtyChange,
-    costPerUnit: costPerUnit,
-    supplierName: supplierName,
-    reason: reason,
-  );
+  }) =>
+      stockMovementDao.recordStockMovement(
+        itemId: itemId,
+        qtyChange: qtyChange,
+        costPerUnit: costPerUnit,
+        supplierName: supplierName,
+        reason: reason,
+      );
 
-  /// Retrieves stock movement logs, optionally filtered by itemId.
   Future<List<Map<String, dynamic>>> getStockMovements({
     String? itemId,
     int limit = 100,
-  }) async {
-    final db = await database;
-    if (itemId != null) {
-      return db.query(
-        'stock_movements',
-        where: 'item_id = ?',
-        whereArgs: [itemId],
-        orderBy: 'date DESC',
-        limit: limit,
-      );
-    }
-    return db.query(
-      'stock_movements',
-      orderBy: 'date DESC',
-      limit: limit,
-    );
-  }
+  }) =>
+      stockMovementDao.getStockMovements(itemId: itemId, limit: limit);
 
-  /// Retrieves stock movement logs joined with item names.
   Future<List<Map<String, dynamic>>> getStockMovementsWithDetails({
     String? itemId,
     int limit = 100,
-  }) async {
-    final db = await database;
-    if (itemId != null) {
-      return db.rawQuery('''
-        SELECT sm.*, COALESCE(i.name, 'Unknown / Deleted Item') AS item_name
-        FROM stock_movements sm
-        LEFT JOIN items i ON sm.item_id = i.id
-        WHERE sm.item_id = ?
-        ORDER BY sm.date DESC
-        LIMIT ?
-      ''', [itemId, limit]);
-    }
-    return db.rawQuery('''
-      SELECT sm.*, COALESCE(i.name, 'Unknown / Deleted Item') AS item_name
-      FROM stock_movements sm
-      LEFT JOIN items i ON sm.item_id = i.id
-      ORDER BY sm.date DESC
-      LIMIT ?
-    ''', [limit]);
-  }
+  }) =>
+      stockMovementDao.getStockMovementsWithDetails(
+        itemId: itemId,
+        limit: limit,
+      );
 
-  /// Atomically breaks down [boxCount] bulk units of [parentItemId] into [childItemId] pieces.
   Future<void> unpackTingiBox({
     required String parentItemId,
     required String childItemId,
@@ -1049,45 +612,15 @@ class DatabaseHelper {
     required int piecesPerUnit,
     required String parentName,
     required String childName,
-  }) async {
-    final piecesProduced = boxCount * piecesPerUnit;
-    final db = await database;
-    final now = DateTime.now().toIso8601String();
-    await db.transaction((txn) async {
-      final parentCount = await txn.rawUpdate(
-        'UPDATE items SET quantity = quantity - ?, updated_at = ? WHERE id = ? AND quantity >= ?',
-        [boxCount, now, parentItemId, boxCount],
+  }) =>
+      stockMovementDao.unpackTingiBox(
+        parentItemId: parentItemId,
+        childItemId: childItemId,
+        boxCount: boxCount,
+        piecesPerUnit: piecesPerUnit,
+        parentName: parentName,
+        childName: childName,
       );
-      if (parentCount == 0) {
-        throw StateError('Insufficient bulk stock to unpack');
-      }
-
-      await txn.rawUpdate(
-        'UPDATE items SET quantity = quantity + ?, updated_at = ? WHERE id = ?',
-        [piecesProduced, now, childItemId],
-      );
-
-      await txn.insert('stock_movements', {
-        'id': newId(),
-        'item_id': parentItemId,
-        'qty_change': -boxCount,
-        'cost_per_unit': 0.0,
-        'supplier_name': null,
-        'date': now,
-        'reason': 'Tingi Unpack (Out to $childName)',
-      });
-
-      await txn.insert('stock_movements', {
-        'id': newId(),
-        'item_id': childItemId,
-        'qty_change': piecesProduced,
-        'cost_per_unit': 0.0,
-        'supplier_name': null,
-        'date': now,
-        'reason': 'Tingi Unpack (In from $parentName)',
-      });
-    });
-  }
 
   // ------------------------------------------------------------------
   // App Settings (Key-Value)
