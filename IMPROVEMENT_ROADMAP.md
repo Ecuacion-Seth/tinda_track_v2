@@ -52,10 +52,11 @@ Phase 3: Functional Requirements Alignment (P2)
   └── [OMITTED] Cloud synchronization (Retained 100% offline-first local SQLite architecture)
 
 Phase 4: Sari-Sari Store Specializations & Advanced Features (P3)
-  ├── Bulk-to-retail unit breakdown (Tingi unpack mechanics)
-  ├── Discounts & promotions engine (Senior/PWD & custom markdowns)
-  ├── Bluetooth ESC/POS thermal printing (58mm/80mm)
-  └── Stock-in movements audit history logs
+  ├── Bulk-to-retail unit breakdown (Tingi unpack mechanics) [COMPLETE]
+  ├── Discounts & promotions engine (Senior/PWD & custom markdowns) [COMPLETE]
+  ├── Bluetooth ESC/POS thermal printing & receipt sharing (58mm/80mm) [COMPLETE]
+  ├── Stock-in movements audit history logs [COMPLETE]
+  └── Customizable Light/Dark/System Theme Mode [COMPLETE]
 ```
 
 ---
@@ -174,15 +175,13 @@ Phase 4: Sari-Sari Store Specializations & Advanced Features (P3)
   - **Issue**: `MonthlyReportScreen` displays a bright `Colors.amber.shade700` container banner directly underneath the dark app bar, creating an abrasive visual clash.
   - **Remediation**: Use adaptive primary container colors (`colorScheme.primaryContainer`) with corresponding `onPrimaryContainer` text across all screen headers.
 
-- [ ] **Customizable Light / Dark / System Theme Mode in Settings**
+- [x] **Customizable Light / Dark / System Theme Mode in Settings**
   - **Requirement**: Allow store owners to explicitly choose their preferred display mode (**System Default**, **Light Mode**, or **Dark Mode**) in the Settings menu rather than exclusively mirroring device system state.
-  - **UI Compatibility Assessment**:
-    - Because hardcoded dark text tokens (`black54`, `black87`, `black26`) were systematically replaced with adaptive theme semantic tokens (`colorScheme.onSurface`, `colorScheme.onSurfaceVariant`, `textTheme`), switching between Light and Dark themes dynamically causes **no visual clash, illegibility, or clipping issues**.
-    - Minor cleanup: Adjust `SettingsScreen._sectionLabel` (which used `Colors.grey.shade700`) to use `Theme.of(context).colorScheme.primary` or `onSurfaceVariant` for full dark mode contrast.
-  - **Implementation Strategy**:
-    - Add a persistent `ThemeProvider` / `ThemeNotifier` backed by SQLite key-value settings (`app_settings` table) or local preferences.
-    - Provide an **"Appearance"** section in `SettingsScreen` with a clean SegmentedButton / choice tile (`System`, `Light`, `Dark`).
-    - Bind `themeMode` in `MaterialApp` to the provider.
+  - **Implementation**:
+    - Implemented `ThemeProvider` backed by SQLite key-value settings (`app_settings` table) ensuring persistence across cold starts without external plugins.
+    - Added clean **"Appearance"** `SegmentedButton<ThemeMode>` in `SettingsScreen` supporting System, Light, and Dark modes.
+    - Bound `themeMode` to `MaterialApp` in `lib/main.dart`.
+    - Modernized section headers with adaptive colors (`Theme.of(context).colorScheme.primary`).
 
 ---
 
@@ -219,19 +218,25 @@ Phase 4: Sari-Sari Store Specializations & Advanced Features (P3)
 - [x] **One-Tap Peso Quick Cash Tender Keypad** *(Implemented in v2.0)*
 - [x] **Full Local SQLite Database Backup & Sharing** *(Implemented in v2.0)*
 
-- [ ] **Multi-Unit / *Tingi* Packaging Breakdown**
+- [x] **Multi-Unit / *Tingi* Packaging Breakdown**
   - Support buying wholesale and selling retail (e.g., 1 Box of 10 sachets $\rightarrow$ 10 single sachets).
-  - Parent-child SKU linking with an "Unpack / Break Down Box" action that decrements bulk stock and increments retail units.
+  - Added `parent_item_id` and `pieces_per_unit` fields to `items` table and models.
+  - Implemented atomic `DatabaseHelper.unpackTingiBox` transaction that decrements wholesale box count, increments retail units count, and records two matching audit log entries.
+  - Added Tingi configuration in `AddItemScreen` and `EditItemScreen`, Tingi badge in `InventoryScreen`, and one-tap "Unpack Box" dialog with real-time conversion preview.
 
-- [ ] **Discounts & Promotions Engine**
+- [x] **Discounts & Promotions Engine**
   - Cart-level and item-level discounts (percentage or fixed Peso deduction).
-  - Dedicated Senior Citizen / PWD standard discount deduction compliant with Philippine retail standards.
+  - Added dedicated Senior Citizen / PWD standard 20% statutory discount deduction compliant with Philippine retail standards (RA 9994 / RA 10754).
+  - Added quick discount toggle chips (`None`, `Senior / PWD 20%`, `10% Off`, `Custom ₱`) in `_CheckoutSheet` and automatic proportional discount allocation across sale line items during checkout.
 
-- [ ] **Stock Movements Audit Trail Logs**
-  - Utilize the existing `stock_movements` database table to build an audit history UI displaying who restocked what, unit costs, supplier names, and adjustments.
+- [x] **Stock Movements Audit Trail Logs**
+  - Created full `StockMovementsScreen` with real-time search, category filter chips (`All`, `Restocks (+)`, `Sales (-)`, `Tingi Unpack`, `Void Restores`), item details, timestamps, and reason logs.
+  - Accessible directly from `SettingsScreen` and the `InventoryScreen` app bar.
 
-- [ ] **Bluetooth ESC/POS Thermal Receipt Printing**
-  - Support standard 58mm / 80mm mini POS thermal printers via Bluetooth for paper receipts.
+- [x] **Bluetooth ESC/POS Thermal Receipt Printing & Sharing**
+  - Implemented `ReceiptPrinterService` for standard 58mm / 80mm mini POS thermal printers via binary ESC/POS command generation (text centering, font scaling, line feeds, and partial paper cut commands).
+  - Added formatted plain-text receipts with store header, item breakdown, subtotal, discounts, cash tendered, and change.
+  - Added post-checkout `_ReceiptDialog` offering one-tap digital receipt sharing (via Android share sheet), clipboard copy, and ESC/POS thermal command generation.
 
 ---
 

@@ -8,6 +8,8 @@ import '../models/item.dart';
 import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
 import '../repositories/item_repository.dart';
+import '../services/receipt_printer_service.dart';
+import 'package:share_plus/share_plus.dart';
 import '../widgets/ai_photo_scanner.dart';
 import '../widgets/empty_state.dart';
 import 'add_item_screen.dart';
@@ -209,9 +211,8 @@ class _ScannerScreenState extends State<ScannerScreen> {
   Future<void> _openCheckoutSheet() async {
     HapticFeedback.selectionClick();
     final cart = context.read<CartProvider>();
-    final total = cart.total;
 
-    await showModalBottomSheet<void>(
+    final result = await showModalBottomSheet<_CheckoutResult>(
       context: context,
       isScrollControlled: true,
       isDismissible: cart.status != CheckoutStatus.processing,
@@ -219,20 +220,18 @@ class _ScannerScreenState extends State<ScannerScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => _CheckoutSheet(cart: cart, total: total),
+      builder: (_) => _CheckoutSheet(cart: cart),
     );
 
-    if (cart.status == CheckoutStatus.success && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Transaction Complete!'),
-          backgroundColor: Colors.green,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      cart.clear();
+    if (!mounted) return;
+
+    if (result != null) {
       context.read<InventoryProvider>().refresh();
-    } else if (cart.status == CheckoutStatus.failure && mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _ReceiptDialog(result: result),
+      );
+    } else if (cart.status == CheckoutStatus.failure) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(cart.lastError ?? 'Checkout failed.'),
@@ -703,11 +702,34 @@ class _QuickItemSheetState extends State<_QuickItemSheet> {
 // Checkout sheet with peso quick-cash buttons + utang option
 // ------------------------------------------------------------------
 
+class _CheckoutResult {
+  final double cashReceived;
+  final double change;
+  final String transactionId;
+  final List<ReceiptLine> items;
+  final double subtotal;
+  final double discountAmount;
+  final String discountLabel;
+  final double total;
+  final bool isUtang;
+
+  const _CheckoutResult({
+    required this.cashReceived,
+    required this.change,
+    required this.transactionId,
+    required this.items,
+    required this.subtotal,
+    required this.discountAmount,
+    required this.discountLabel,
+    required this.total,
+    this.isUtang = false,
+  });
+}
+
 class _CheckoutSheet extends StatefulWidget {
   final CartProvider cart;
-  final double total;
 
-  const _CheckoutSheet({required this.cart, required this.total});
+  const _CheckoutSheet({required this.cart});
 
   @override
   State<_CheckoutSheet> createState() => _CheckoutSheetState();
@@ -729,17 +751,95 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
     setState(() => _cashController.text = amount.toStringAsFixed(0));
   }
 
+  Future<double?> _showCustomDiscountDialog() async {
+    final controller = TextEditingController();
+    return showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Custom Discount (₱)'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+          ],
+          decoration: const InputDecoration(
+            labelText: 'Discount amount in Pesos (₱)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final val = double.tryParse(controller.text.trim());
+              Navigator.of(ctx).pop(val);
+            },
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _confirmSale() async {
+    final cart = widget.cart;
+    final total = cart.total;
+    final cash = double.tryParse(_cashController.text) ?? total;
+    final change = (cash - total).clamp(0.0, double.infinity);
+    final items = cart.lines
+        .map((l) => ReceiptLine(
+              name: l.displayName,
+              quantity: l.quantity,
+              unitPrice: l.unitPrice,
+              totalPrice: l.totalPrice,
+            ))
+        .toList();
+    final subtotal = cart.subtotal;
+    final discountAmount = cart.discountAmount;
+    final discountLabel = cart.discountInfo.label;
+
     setState(() => _isProcessing = true);
-    final success = await widget.cart.checkout();
+    final success = await cart.checkout();
     if (mounted && success) {
-      Navigator.of(context).pop();
+      final txId = cart.lastTransactionId ?? 'TX-${DateTime.now().millisecondsSinceEpoch}';
+      Navigator.of(context).pop(
+        _CheckoutResult(
+          cashReceived: cash,
+          change: change,
+          transactionId: txId,
+          items: items,
+          subtotal: subtotal,
+          discountAmount: discountAmount,
+          discountLabel: discountLabel,
+          total: total,
+          isUtang: false,
+        ),
+      );
     } else if (mounted) {
       setState(() => _isProcessing = false);
     }
   }
 
   Future<void> _chargeToUtang() async {
+    final cart = widget.cart;
+    final total = cart.total;
+    final items = cart.lines
+        .map((l) => ReceiptLine(
+              name: l.displayName,
+              quantity: l.quantity,
+              unitPrice: l.unitPrice,
+              totalPrice: l.totalPrice,
+            ))
+        .toList();
+    final subtotal = cart.subtotal;
+    final discountAmount = cart.discountAmount;
+    final discountLabel = cart.discountInfo.label;
+
     // Pick a customer from the ledger.
     final customerId = await showModalBottomSheet<String>(
       context: context,
@@ -747,25 +847,40 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => _CustomerPickerSheet(totalAmount: widget.total),
+      builder: (_) => _CustomerPickerSheet(totalAmount: total),
     );
     if (customerId == null || !mounted) return;
 
     setState(() => _isProcessing = true);
-    final success = await widget.cart.checkout();
+    final success = await cart.checkout();
     if (!mounted) return;
 
     if (success) {
+      final txId = cart.lastTransactionId ?? 'TX-${DateTime.now().millisecondsSinceEpoch}';
       // Record the debt against the chosen customer.
       final repo = context.read<ItemRepository>();
       await repo.recordDebtTransaction(
         customerId: customerId,
-        amount: widget.total,
+        amount: total,
         type: 'charge',
-        transactionId: widget.cart.lastTransactionId,
-        note: 'POS Checkout',
+        transactionId: txId,
+        note: 'POS Checkout (Utang)',
       );
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) {
+        Navigator.of(context).pop(
+          _CheckoutResult(
+            cashReceived: 0.0,
+            change: 0.0,
+            transactionId: txId,
+            items: items,
+            subtotal: subtotal,
+            discountAmount: discountAmount,
+            discountLabel: discountLabel,
+            total: total,
+            isUtang: true,
+          ),
+        );
+      }
     } else {
       setState(() => _isProcessing = false);
     }
@@ -774,7 +889,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
   @override
   Widget build(BuildContext context) {
     final currency = NumberFormat.currency(symbol: '₱', decimalDigits: 2);
-    final total = widget.total;
+    final total = widget.cart.total;
     final cash = double.tryParse(_cashController.text) ?? 0;
     final change = cash - total;
     final sufficient = cash >= total;
@@ -786,6 +901,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             width: double.infinity,
@@ -800,6 +916,15 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                   'TOTAL DUE',
                   style: TextStyle(fontSize: 15, letterSpacing: 1.5),
                 ),
+                if (widget.cart.discountAmount > 0)
+                  Text(
+                    'Subtotal: ${currency.format(widget.cart.subtotal)}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey.shade600,
+                      decoration: TextDecoration.lineThrough,
+                    ),
+                  ),
                 Text(
                   currency.format(total),
                   style: TextStyle(
@@ -808,10 +933,90 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                     color: Colors.teal.shade700,
                   ),
                 ),
+                if (widget.cart.discountAmount > 0)
+                  Container(
+                    margin: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade100,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'Saved ${currency.format(widget.cart.discountAmount)} (${widget.cart.discountInfo.label})',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.green.shade900,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
+          // Discounts selector chips
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ChoiceChip(
+                  label: const Text('No Discount'),
+                  selected: widget.cart.discountInfo.type == CartDiscountType.none,
+                  onSelected: (selected) {
+                    if (selected) setState(() => widget.cart.clearDiscount());
+                  },
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  avatar: const Icon(Icons.elderly, size: 18),
+                  label: const Text('Senior / PWD (20%)'),
+                  selected: widget.cart.discountInfo.type == CartDiscountType.seniorPwd,
+                  onSelected: (selected) {
+                    if (selected) {
+                      setState(() => widget.cart.applySeniorPwdDiscount());
+                    } else {
+                      setState(() => widget.cart.clearDiscount());
+                    }
+                  },
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  avatar: const Icon(Icons.percent, size: 18),
+                  label: const Text('10% Off'),
+                  selected: widget.cart.discountInfo.type == CartDiscountType.percentage &&
+                      widget.cart.discountInfo.value == 10.0,
+                  onSelected: (selected) {
+                    if (selected) {
+                      setState(() => widget.cart.applyPercentageDiscount(10.0));
+                    } else {
+                      setState(() => widget.cart.clearDiscount());
+                    }
+                  },
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  avatar: const Icon(Icons.edit, size: 18),
+                  label: Text(
+                    widget.cart.discountInfo.type == CartDiscountType.customFixed
+                        ? 'Custom (₱${widget.cart.discountInfo.value.toStringAsFixed(0)})'
+                        : 'Custom ₱',
+                  ),
+                  selected: widget.cart.discountInfo.type == CartDiscountType.customFixed,
+                  onSelected: (selected) async {
+                    if (selected) {
+                      final custom = await _showCustomDiscountDialog();
+                      if (custom != null && mounted) {
+                        setState(() => widget.cart.setDiscount(custom));
+                      }
+                    } else {
+                      setState(() => widget.cart.clearDiscount());
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
           TextField(
             autofocus: true,
             controller: _cashController,
@@ -887,6 +1092,130 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Dialog presenting printable plain text / ESC/POS thermal receipt.
+class _ReceiptDialog extends StatelessWidget {
+  final _CheckoutResult result;
+
+  const _ReceiptDialog({required this.result});
+
+  @override
+  Widget build(BuildContext context) {
+    final receiptText = ReceiptPrinterService.buildReceiptText(
+      transactionId: result.transactionId,
+      items: result.items,
+      subtotal: result.subtotal,
+      discountAmount: result.discountAmount,
+      discountLabel: result.discountLabel,
+      total: result.total,
+      cashReceived: result.isUtang ? null : result.cashReceived,
+      change: result.isUtang ? null : result.change,
+    );
+
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(Icons.receipt_long, color: Colors.teal.shade700),
+          const SizedBox(width: 8),
+          const Text('Sale Receipt'),
+        ],
+      ),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: SelectableText(
+                  receiptText,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    height: 1.3,
+                    color: Colors.black87,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.share, size: 18),
+                      label: const Text('Share Receipt'),
+                      onPressed: () {
+                        SharePlus.instance.share(
+                          ShareParams(
+                            text: receiptText,
+                            subject: 'TindaTrack Receipt #${result.transactionId.length > 8 ? result.transactionId.substring(0, 8) : result.transactionId}',
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.copy, size: 18),
+                      label: const Text('Copy'),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: receiptText));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Receipt copied to clipboard!'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.print, size: 18),
+                label: const Text('Thermal Print (ESC/POS)'),
+                onPressed: () {
+                  final bytes = ReceiptPrinterService.buildEscPosBytes(
+                    transactionId: result.transactionId,
+                    items: result.items,
+                    subtotal: result.subtotal,
+                    discountAmount: result.discountAmount,
+                    discountLabel: result.discountLabel,
+                    total: result.total,
+                    cashReceived: result.isUtang ? null : result.cashReceived,
+                    change: result.isUtang ? null : result.change,
+                  );
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Generated ${bytes.length} ESC/POS bytes ready for 58mm/80mm thermal mini-printer.'),
+                      backgroundColor: Colors.teal.shade800,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Done'),
+        ),
+      ],
     );
   }
 }

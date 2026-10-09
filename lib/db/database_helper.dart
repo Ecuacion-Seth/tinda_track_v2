@@ -119,6 +119,12 @@ class DatabaseHelper {
       if (!hasVoided) {
         await db.execute('ALTER TABLE sales ADD COLUMN voided INTEGER DEFAULT 0');
       }
+      final hasDiscountAmount = salesCols.any((c) => c['name'] == 'discount_amount');
+      if (!hasDiscountAmount) {
+        await db.execute(
+          'ALTER TABLE sales ADD COLUMN discount_amount REAL DEFAULT 0.0',
+        );
+      }
 
       final itemCols = await db.rawQuery('PRAGMA table_info(items)');
       final hasCostPrice = itemCols.any((c) => c['name'] == 'cost_price');
@@ -131,9 +137,23 @@ class DatabaseHelper {
       if (!hasExpirationDate) {
         await db.execute('ALTER TABLE items ADD COLUMN expiration_date TEXT');
       }
+      final hasParentItemId = itemCols.any((c) => c['name'] == 'parent_item_id');
+      if (!hasParentItemId) {
+        await db.execute('ALTER TABLE items ADD COLUMN parent_item_id TEXT');
+      }
+      final hasPiecesPerUnit = itemCols.any((c) => c['name'] == 'pieces_per_unit');
+      if (!hasPiecesPerUnit) {
+        await db.execute('ALTER TABLE items ADD COLUMN pieces_per_unit INTEGER DEFAULT 1');
+      }
 
       await _createCustomerTables(db);
       await _createStockMovementsTable(db);
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        )
+      ''');
     } catch (_) {
       // Non-blocking in case tables are not yet created
     }
@@ -164,6 +184,8 @@ class DatabaseHelper {
         low_stock_threshold INTEGER DEFAULT 5,
         updated_at TEXT NOT NULL,
         expiration_date TEXT,
+        parent_item_id TEXT,
+        pieces_per_unit INTEGER DEFAULT 1,
         FOREIGN KEY (category_id) REFERENCES categories (id)
       )
     ''');
@@ -171,10 +193,11 @@ class DatabaseHelper {
     await db.execute('''
       CREATE TABLE sales (
         id TEXT PRIMARY KEY,
-        item_id TEXT NOT NULL,
+        item_id TEXT,
         quantity_sold INTEGER NOT NULL,
         total_price REAL NOT NULL,
         cost_total REAL DEFAULT 0.0,
+        discount_amount REAL DEFAULT 0.0,
         sold_at TEXT NOT NULL,
         transaction_id TEXT,
         voided INTEGER DEFAULT 0,
@@ -201,6 +224,12 @@ class DatabaseHelper {
 
     await _createCustomerTables(db);
     await _createStockMovementsTable(db);
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
 
     await seedDatabase(db);
     await seedSeasonalData(db);
@@ -461,6 +490,17 @@ class DatabaseHelper {
     return result.isNotEmpty ? result.first : null;
   }
 
+  Future<Map<String, dynamic>?> getItemById(String id) async {
+    final db = await database;
+    final result = await db.query(
+      'items',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return result.isNotEmpty ? result.first : null;
+  }
+
   Future<List<Map<String, dynamic>>> searchItemsByKeywords(
     List<String> keywords,
   ) async {
@@ -549,6 +589,22 @@ class DatabaseHelper {
           }
         }
         await txn.insert('sales', op.saleMap);
+
+        if (op.itemMap.isNotEmpty && op.itemMap['id'] != null) {
+          final qtySold = (op.saleMap['quantity_sold'] as num?)?.toInt() ?? 0;
+          if (qtySold > 0) {
+            final costTotal = (op.saleMap['cost_total'] as num?)?.toDouble() ?? 0.0;
+            await txn.insert('stock_movements', {
+              'id': newId(),
+              'item_id': op.itemMap['id'],
+              'qty_change': -qtySold,
+              'cost_per_unit': costTotal > 0 ? (costTotal / qtySold) : 0.0,
+              'supplier_name': null,
+              'date': op.saleMap['sold_at'] ?? DateTime.now().toIso8601String(),
+              'reason': 'Checkout Sale',
+            });
+          }
+        }
       }
     });
     return transactionId;
@@ -619,6 +675,15 @@ class DatabaseHelper {
           'UPDATE items SET quantity = quantity + ? WHERE id = ?',
           [entry.value, entry.key],
         );
+        await txn.insert('stock_movements', {
+          'id': newId(),
+          'item_id': entry.key,
+          'qty_change': entry.value,
+          'cost_per_unit': 0.0,
+          'supplier_name': null,
+          'date': DateTime.now().toIso8601String(),
+          'reason': 'Sale Void Restore',
+        });
       }
 
       final count = await txn.update(
@@ -948,6 +1013,106 @@ class DatabaseHelper {
       'stock_movements',
       orderBy: 'date DESC',
       limit: limit,
+    );
+  }
+
+  /// Retrieves stock movement logs joined with item names.
+  Future<List<Map<String, dynamic>>> getStockMovementsWithDetails({
+    String? itemId,
+    int limit = 100,
+  }) async {
+    final db = await database;
+    if (itemId != null) {
+      return db.rawQuery('''
+        SELECT sm.*, COALESCE(i.name, 'Unknown / Deleted Item') AS item_name
+        FROM stock_movements sm
+        LEFT JOIN items i ON sm.item_id = i.id
+        WHERE sm.item_id = ?
+        ORDER BY sm.date DESC
+        LIMIT ?
+      ''', [itemId, limit]);
+    }
+    return db.rawQuery('''
+      SELECT sm.*, COALESCE(i.name, 'Unknown / Deleted Item') AS item_name
+      FROM stock_movements sm
+      LEFT JOIN items i ON sm.item_id = i.id
+      ORDER BY sm.date DESC
+      LIMIT ?
+    ''', [limit]);
+  }
+
+  /// Atomically breaks down [boxCount] bulk units of [parentItemId] into [childItemId] pieces.
+  Future<void> unpackTingiBox({
+    required String parentItemId,
+    required String childItemId,
+    required int boxCount,
+    required int piecesPerUnit,
+    required String parentName,
+    required String childName,
+  }) async {
+    final piecesProduced = boxCount * piecesPerUnit;
+    final db = await database;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      final parentCount = await txn.rawUpdate(
+        'UPDATE items SET quantity = quantity - ?, updated_at = ? WHERE id = ? AND quantity >= ?',
+        [boxCount, now, parentItemId, boxCount],
+      );
+      if (parentCount == 0) {
+        throw StateError('Insufficient bulk stock to unpack');
+      }
+
+      await txn.rawUpdate(
+        'UPDATE items SET quantity = quantity + ?, updated_at = ? WHERE id = ?',
+        [piecesProduced, now, childItemId],
+      );
+
+      await txn.insert('stock_movements', {
+        'id': newId(),
+        'item_id': parentItemId,
+        'qty_change': -boxCount,
+        'cost_per_unit': 0.0,
+        'supplier_name': null,
+        'date': now,
+        'reason': 'Tingi Unpack (Out to $childName)',
+      });
+
+      await txn.insert('stock_movements', {
+        'id': newId(),
+        'item_id': childItemId,
+        'qty_change': piecesProduced,
+        'cost_per_unit': 0.0,
+        'supplier_name': null,
+        'date': now,
+        'reason': 'Tingi Unpack (In from $parentName)',
+      });
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // App Settings (Key-Value)
+  // ------------------------------------------------------------------
+
+  Future<String?> getSetting(String key) async {
+    final db = await database;
+    final rows = await db.query(
+      'app_settings',
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) {
+      return rows.first['value'] as String?;
+    }
+    return null;
+  }
+
+  Future<void> setSetting(String key, String value) async {
+    final db = await database;
+    await db.insert(
+      'app_settings',
+      {'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 

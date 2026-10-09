@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'db/database_helper.dart';
 import 'providers/cart_provider.dart';
 import 'providers/inventory_provider.dart';
+import 'providers/theme_provider.dart';
 import 'providers/transactions_provider.dart';
 import 'repositories/item_repository.dart';
 import 'repositories/sales_repository.dart';
@@ -23,6 +24,7 @@ class TindaTrackApp extends StatelessWidget {
     final db = DatabaseHelper.instance;
     return MultiProvider(
       providers: [
+        ChangeNotifierProvider<ThemeProvider>(create: (_) => ThemeProvider()),
         Provider<ItemRepository>(create: (_) => ItemRepository(db)),
         Provider<SalesRepository>(create: (_) => SalesRepository(db)),
         ChangeNotifierProvider<InventoryProvider>(
@@ -38,13 +40,18 @@ class TindaTrackApp extends StatelessWidget {
           )..refresh(),
         ),
       ],
-      child: MaterialApp(
-        title: 'TindaTrack',
-        debugShowCheckedModeBanner: false,
-        themeMode: ThemeMode.system,
-        theme: _buildLightTheme(),
-        darkTheme: _buildDarkTheme(),
-        home: const MainNavScreen(),
+      child: Builder(
+        builder: (context) {
+          final themeProvider = context.watch<ThemeProvider>();
+          return MaterialApp(
+            title: 'TindaTrack',
+            debugShowCheckedModeBanner: false,
+            themeMode: themeProvider.themeMode,
+            theme: _buildLightTheme(),
+            darkTheme: _buildDarkTheme(),
+            home: const MainNavScreen(),
+          );
+        },
       ),
     );
   }

@@ -25,6 +25,8 @@ class _AddItemScreenState extends State<AddItemScreen> {
   late final TextEditingController _barcodeController;
   String? _selectedCategoryId;
   DateTime? _expirationDate;
+  String? _parentItemId;
+  late final TextEditingController _piecesPerUnitController;
   bool _isSaving = false;
 
   InventoryProvider get inventory => context.read<InventoryProvider>();
@@ -39,6 +41,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
     _barcodeController = TextEditingController(
       text: widget.initialBarcode ?? '',
     );
+    _piecesPerUnitController = TextEditingController(text: '1');
   }
 
   @override
@@ -48,6 +51,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
     _costController.dispose();
     _quantityController.dispose();
     _barcodeController.dispose();
+    _piecesPerUnitController.dispose();
     super.dispose();
   }
 
@@ -71,6 +75,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
 
     setState(() => _isSaving = true);
 
+    final pieces = int.tryParse(_piecesPerUnitController.text.trim()) ?? 1;
     final item = Item(
       id: const Uuid().v4(),
       name: _nameController.text.trim(),
@@ -81,6 +86,8 @@ class _AddItemScreenState extends State<AddItemScreen> {
       barcode: _barcodeController.text.trim(),
       updatedAt: DateTime.now().toIso8601String(),
       expirationDate: _expirationDate?.toIso8601String().substring(0, 10),
+      parentItemId: _parentItemId,
+      piecesPerUnit: _parentItemId != null ? (pieces > 0 ? pieces : 1) : 1,
     );
 
     // Duplicate barcode guard.
@@ -266,6 +273,61 @@ class _AddItemScreenState extends State<AddItemScreen> {
                         : null,
                     onTap: _pickExpiryDate,
                   ),
+                  const Divider(height: 32),
+                  Text(
+                    'Tingi / Packaging Breakdown',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String?>(
+                    initialValue: _parentItemId,
+                    decoration: const InputDecoration(
+                      labelText: 'Parent Wholesale Pack/Box (Optional)',
+                      helperText: 'Link to a parent box if this item is sold per piece (tingi)',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('None (Independent Item)'),
+                      ),
+                      ...inventory.items
+                          .where((i) =>
+                              i.parentItemId == null || i.parentItemId!.isEmpty)
+                          .map(
+                            (parent) => DropdownMenuItem<String?>(
+                              value: parent.id,
+                              child: Text('${parent.name} (Stock: ${parent.quantity})'),
+                            ),
+                          ),
+                    ],
+                    onChanged: (val) {
+                      setState(() {
+                        _parentItemId = val;
+                      });
+                    },
+                  ),
+                  if (_parentItemId != null) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _piecesPerUnitController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Pieces per Wholesale Box/Pack',
+                        helperText: 'Number of retail pieces unpacked from 1 parent box',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (val) {
+                        if (_parentItemId == null) return null;
+                        final p = int.tryParse(val ?? '');
+                        if (p == null || p <= 0) return 'Enter a valid count (>0)';
+                        return null;
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   SizedBox(
                     height: 56,

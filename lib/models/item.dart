@@ -11,6 +11,9 @@ class Item {
   final String updatedAt;
   final String? expirationDate; // ISO-8601 date string (yyyy-MM-dd), optional
 
+  final String? parentItemId; // parent bulk item ID (for tingi / retail items)
+  final int piecesPerUnit; // number of pieces per 1 parent unit (default: 1)
+
   const Item({
     required this.id,
     required this.name,
@@ -23,10 +26,13 @@ class Item {
     this.lowStockThreshold = 5,
     required this.updatedAt,
     this.expirationDate,
+    this.parentItemId,
+    this.piecesPerUnit = 1,
   });
 
   bool get isLowStock => quantity <= lowStockThreshold;
   bool get isOutOfStock => quantity <= 0;
+  bool get isTingi => parentItemId != null && parentItemId!.isNotEmpty;
 
   /// Gross profit per unit sold.
   double get profitPerUnit => price - costPrice;
@@ -53,6 +59,8 @@ class Item {
     'low_stock_threshold': lowStockThreshold,
     'updated_at': updatedAt,
     'expiration_date': expirationDate,
+    'parent_item_id': parentItemId,
+    'pieces_per_unit': piecesPerUnit,
   };
 
   factory Item.fromMap(Map<String, dynamic> map) {
@@ -69,6 +77,8 @@ class Item {
       updatedAt:
           map['updated_at'] as String? ?? DateTime.now().toIso8601String(),
       expirationDate: map['expiration_date'] as String?,
+      parentItemId: map['parent_item_id'] as String?,
+      piecesPerUnit: _toInt(map['pieces_per_unit'], fallback: 1),
     );
   }
 
@@ -96,6 +106,8 @@ class Item {
     int? lowStockThreshold,
     String? updatedAt,
     Object? expirationDate = _sentinel,
+    Object? parentItemId = _sentinel,
+    int? piecesPerUnit,
   }) {
     return Item(
       id: id ?? this.id,
@@ -111,6 +123,10 @@ class Item {
       expirationDate: expirationDate == _sentinel
           ? this.expirationDate
           : expirationDate as String?,
+      parentItemId: parentItemId == _sentinel
+          ? this.parentItemId
+          : parentItemId as String?,
+      piecesPerUnit: piecesPerUnit ?? this.piecesPerUnit,
     );
   }
 

@@ -12,9 +12,15 @@ class SalesRepository {
   /// Atomically decrements stock and records sales for each line.
   /// Supports both catalog items (Item != null) and quick ad-hoc entries.
   Future<String> processCheckout(
-    List<({Item? item, String? quickLabel, double unitPrice, double unitCost, int quantitySold})> lines,
-  ) async {
+    List<({Item? item, String? quickLabel, double unitPrice, double unitCost, int quantitySold})> lines, {
+    double totalDiscount = 0.0,
+  }) async {
     final now = DateTime.now().toIso8601String();
+    final grossTotal = lines.fold<double>(
+      0.0,
+      (sum, l) => sum + (l.unitPrice * l.quantitySold),
+    );
+
     final ops =
         lines.map((line) {
           final Map<String, dynamic> itemMap;
@@ -27,14 +33,21 @@ class SalesRepository {
             // Ad-hoc quick item — no stock to decrement.
             itemMap = {};
           }
+          final lineGross = line.unitPrice * line.quantitySold;
+          final lineDiscount = (grossTotal > 0 && totalDiscount > 0)
+              ? (lineGross / grossTotal) * totalDiscount
+              : 0.0;
+          final lineNet = (lineGross - lineDiscount).clamp(0.0, double.infinity);
+
           return (
             itemMap: itemMap,
             saleMap: <String, dynamic>{
               'id': _db.newId(),
               'item_id': line.item?.id, // null for quick items
               'quantity_sold': line.quantitySold,
-              'total_price': line.unitPrice * line.quantitySold,
+              'total_price': lineNet,
               'cost_total': line.unitCost * line.quantitySold,
+              'discount_amount': lineDiscount,
               'sold_at': now,
             },
           );

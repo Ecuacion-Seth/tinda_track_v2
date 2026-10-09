@@ -54,6 +54,11 @@ class ItemRepository {
     return row == null ? null : Item.fromMap(row);
   }
 
+  Future<Item?> getItemById(String id) async {
+    final row = await _db.getItemById(id);
+    return row == null ? null : Item.fromMap(row);
+  }
+
   Future<List<Item>> searchItemsByKeywords(List<String> keywords) async {
     final rows = await _db.searchItemsByKeywords(keywords);
     return rows.map(Item.fromMap).toList();
@@ -117,4 +122,22 @@ class ItemRepository {
     String? itemId,
     int limit = 100,
   }) => _db.getStockMovements(itemId: itemId, limit: limit);
+
+  Future<List<Map<String, dynamic>>> getStockMovementsWithDetails({
+    String? itemId,
+    int limit = 100,
+  }) => _db.getStockMovementsWithDetails(itemId: itemId, limit: limit);
+
+  Future<void> unpackTingiBox({
+    required Item parentItem,
+    required Item childItem,
+    int boxCount = 1,
+  }) => _db.unpackTingiBox(
+    parentItemId: parentItem.id,
+    childItemId: childItem.id,
+    boxCount: boxCount,
+    piecesPerUnit: childItem.piecesPerUnit,
+    parentName: parentItem.name,
+    childName: childItem.name,
+  );
 }

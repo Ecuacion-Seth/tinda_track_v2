@@ -28,6 +28,8 @@ class _EditItemScreenState extends State<EditItemScreen> {
   late final TextEditingController _barcodeController;
   late String? _selectedCategoryId;
   DateTime? _expirationDate;
+  String? _parentItemId;
+  late final TextEditingController _piecesPerUnitController;
   bool _isSaving = false;
 
   InventoryProvider get inventory => context.read<InventoryProvider>();
@@ -43,7 +45,11 @@ class _EditItemScreenState extends State<EditItemScreen> {
     );
     _quantityController = TextEditingController(text: '${item.quantity}');
     _barcodeController = TextEditingController(text: item.barcode ?? '');
+    _piecesPerUnitController = TextEditingController(
+      text: '${item.piecesPerUnit > 0 ? item.piecesPerUnit : 1}',
+    );
     _selectedCategoryId = item.categoryId;
+    _parentItemId = item.parentItemId;
     if (item.expirationDate != null) {
       _expirationDate = DateTime.tryParse(item.expirationDate!);
     }
@@ -56,6 +62,7 @@ class _EditItemScreenState extends State<EditItemScreen> {
     _costController.dispose();
     _quantityController.dispose();
     _barcodeController.dispose();
+    _piecesPerUnitController.dispose();
     super.dispose();
   }
 
@@ -105,6 +112,7 @@ class _EditItemScreenState extends State<EditItemScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSaving = true);
 
+    final pieces = int.tryParse(_piecesPerUnitController.text.trim()) ?? 1;
     final updated = widget.item.copyWith(
       name: _nameController.text.trim(),
       categoryId: _selectedCategoryId,
@@ -114,6 +122,8 @@ class _EditItemScreenState extends State<EditItemScreen> {
       barcode: _barcodeController.text.trim(),
       updatedAt: DateTime.now().toIso8601String(),
       expirationDate: _expirationDate?.toIso8601String().substring(0, 10),
+      parentItemId: _parentItemId,
+      piecesPerUnit: _parentItemId != null ? (pieces > 0 ? pieces : 1) : 1,
     );
 
     final success = await inventory.updateItem(updated);
@@ -295,6 +305,64 @@ class _EditItemScreenState extends State<EditItemScreen> {
                         : null,
                     onTap: _pickExpiryDate,
                   ),
+                  const Divider(height: 32),
+                  Text(
+                    'Tingi / Packaging Breakdown',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String?>(
+                    initialValue: _parentItemId,
+                    decoration: const InputDecoration(
+                      labelText: 'Parent Wholesale Pack/Box (Optional)',
+                      helperText: 'Link to a parent box if this item is sold per piece (tingi)',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('None (Independent Item)'),
+                      ),
+                      ...context
+                          .watch<InventoryProvider>()
+                          .items
+                          .where((i) =>
+                              i.id != widget.item.id &&
+                              (i.parentItemId == null || i.parentItemId!.isEmpty))
+                          .map(
+                            (parent) => DropdownMenuItem<String?>(
+                              value: parent.id,
+                              child: Text('${parent.name} (Stock: ${parent.quantity})'),
+                            ),
+                          ),
+                    ],
+                    onChanged: (val) {
+                      setState(() {
+                        _parentItemId = val;
+                      });
+                    },
+                  ),
+                  if (_parentItemId != null) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _piecesPerUnitController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Pieces per Wholesale Box/Pack',
+                        helperText: 'Number of retail pieces unpacked from 1 parent box',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (val) {
+                        if (_parentItemId == null) return null;
+                        final p = int.tryParse(val ?? '');
+                        if (p == null || p <= 0) return 'Enter a valid count (>0)';
+                        return null;
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   SizedBox(
                     height: 56,

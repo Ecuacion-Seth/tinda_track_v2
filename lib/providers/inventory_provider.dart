@@ -155,4 +155,24 @@ class InventoryProvider extends ChangeNotifier {
       return false;
     }
   }
+
+  Future<bool> unpackTingi({
+    required Item parentItem,
+    required Item childItem,
+    int boxCount = 1,
+  }) async {
+    try {
+      await _repository.unpackTingiBox(
+        parentItem: parentItem,
+        childItem: childItem,
+        boxCount: boxCount,
+      );
+      await refresh();
+      return true;
+    } catch (e) {
+      _error = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
 }

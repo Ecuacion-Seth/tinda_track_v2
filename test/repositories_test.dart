@@ -26,7 +26,7 @@ void main() {
     salesRepo = SalesRepository(DatabaseHelper.instance);
     cart = CartProvider(salesRepo);
 
-    // Full schema matching production v4.
+    // Full unseeded schema matching production.
     await db.execute(
       'CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL)',
     );
@@ -42,7 +42,9 @@ void main() {
         image_path TEXT,
         low_stock_threshold INTEGER DEFAULT 5,
         updated_at TEXT NOT NULL,
-        expiration_date TEXT
+        expiration_date TEXT,
+        parent_item_id TEXT,
+        pieces_per_unit INTEGER DEFAULT 1
       )
     ''');
     await db.execute('''
@@ -52,6 +54,7 @@ void main() {
         quantity_sold INTEGER NOT NULL,
         total_price REAL NOT NULL,
         cost_total REAL DEFAULT 0.0,
+        discount_amount REAL DEFAULT 0.0,
         sold_at TEXT NOT NULL,
         transaction_id TEXT,
         voided INTEGER DEFAULT 0
@@ -103,6 +106,12 @@ void main() {
         date TEXT NOT NULL,
         reason TEXT NOT NULL,
         FOREIGN KEY (item_id) REFERENCES items (id)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       )
     ''');
 

@@ -9,6 +9,7 @@ import '../widgets/low_stock_badge.dart';
 import 'add_item_screen.dart';
 import 'edit_item_screen.dart';
 import 'restock_scan_screen.dart';
+import 'stock_movements_screen.dart';
 
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
@@ -55,6 +56,17 @@ class _InventoryScreenState extends State<InventoryScreen> {
       appBar: AppBar(
         title: const Text('Inventory'),
         actions: [
+          IconButton(
+            tooltip: 'Stock Movement History',
+            icon: const Icon(Icons.history),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const StockMovementsScreen(),
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Scan to Restock',
             icon: const Icon(Icons.camera_alt_outlined),
@@ -246,11 +258,35 @@ class _ItemTile extends StatelessWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              item.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    item.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                if (item.isTingi)
+                  Container(
+                    margin: const EdgeInsets.only(left: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade100,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: Colors.amber.shade700, width: 0.8),
+                    ),
+                    child: Text(
+                      'Tingi (${item.piecesPerUnit}x)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.amber.shade900,
+                      ),
+                    ),
+                  ),
+              ],
             ),
             Text(
               priceText,
@@ -286,6 +322,13 @@ class _ItemTile extends StatelessWidget {
                 ),
               ],
             ),
+            if (item.isTingi)
+              IconButton(
+                tooltip: 'Unpack Box into Pieces',
+                icon: const Icon(Icons.unarchive_outlined),
+                color: Colors.deepOrange.shade600,
+                onPressed: () => _showUnpackDialog(context),
+              ),
             IconButton(
               tooltip: 'Restock',
               iconSize: 32,
@@ -429,6 +472,69 @@ class _ItemTile extends StatelessWidget {
       ),
     );
   }
+
+  Future<void> _showUnpackDialog(BuildContext context) async {
+    HapticFeedback.selectionClick();
+    final inventory = context.read<InventoryProvider>();
+    Item? parent;
+    try {
+      parent = inventory.items.firstWhere((i) => i.id == item.parentItemId);
+    } catch (_) {
+      parent = null;
+    }
+
+    if (parent == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Parent wholesale item not found in inventory.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    if (parent.quantity <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Cannot unpack: "${parent.name}" is out of stock.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final boxes = await showDialog<int>(
+      context: context,
+      builder: (_) => _UnpackTingiDialog(childItem: item, parentItem: parent!),
+    );
+
+    if (boxes == null || boxes <= 0 || !context.mounted) return;
+
+    final success = await inventory.unpackTingi(
+      parentItem: parent,
+      childItem: item,
+      boxCount: boxes,
+    );
+    if (!context.mounted) return;
+
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unpacked $boxes box(es) \u2192 +${boxes * item.piecesPerUnit} ${item.name}'),
+          backgroundColor: Colors.green.shade700,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Failed to unpack boxes. Check stock levels.'),
+          backgroundColor: Colors.red.shade400,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
 }
 
 /// Restock quantity dialog. Owns its text controller so it is disposed only
@@ -502,6 +608,106 @@ class _RestockDialogState extends State<_RestockDialog> {
         FilledButton(
           onPressed: _submit,
           child: const Text('Add Stock'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dialog to break down parent wholesale boxes into retail tingi units.
+class _UnpackTingiDialog extends StatefulWidget {
+  final Item childItem;
+  final Item parentItem;
+
+  const _UnpackTingiDialog({
+    required this.childItem,
+    required this.parentItem,
+  });
+
+  @override
+  State<_UnpackTingiDialog> createState() => _UnpackTingiDialogState();
+}
+
+class _UnpackTingiDialogState extends State<_UnpackTingiDialog> {
+  final _controller = TextEditingController(text: '1');
+  final _formKey = GlobalKey<FormState>();
+  int _boxes = 1;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_formKey.currentState!.validate()) {
+      Navigator.of(context).pop(_boxes);
+    } else {
+      HapticFeedback.heavyImpact();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final piecesProduced = _boxes * widget.childItem.piecesPerUnit;
+
+    return AlertDialog(
+      title: Text('Unpack for Tingi: ${widget.childItem.name}'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Parent item: ${widget.parentItem.name}\nAvailable boxes: ${widget.parentItem.quantity}',
+              style: const TextStyle(fontWeight: FontWeight.w500),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Conversion rate: 1 box = ${widget.childItem.piecesPerUnit} pieces',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              autofocus: true,
+              controller: _controller,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (val) {
+                setState(() {
+                  _boxes = int.tryParse(val) ?? 0;
+                });
+              },
+              onFieldSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: 'Number of boxes to unpack',
+                border: const OutlineInputBorder(),
+                helperText: 'Yields +$piecesProduced pcs to ${widget.childItem.name}',
+              ),
+              validator: (value) {
+                final qty = int.tryParse(value ?? '');
+                if (qty == null || qty <= 0) {
+                  return 'Enter at least 1 box';
+                }
+                if (qty > widget.parentItem.quantity) {
+                  return 'Only ${widget.parentItem.quantity} boxes available';
+                }
+                return null;
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          icon: const Icon(Icons.unarchive_outlined),
+          onPressed: widget.parentItem.quantity > 0 ? _submit : null,
+          label: const Text('Unpack Box'),
         ),
       ],
     );

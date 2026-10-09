@@ -7,7 +7,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../db/database_helper.dart';
 import '../providers/inventory_provider.dart';
+import '../providers/theme_provider.dart';
 import '../services/export_service.dart';
+import 'stock_movements_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -153,12 +155,78 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
+          _sectionLabel('Appearance'),
+          Card(
+            margin: const EdgeInsets.only(bottom: 20),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Theme Display Mode',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Choose between dynamic system sync, light mode, or dark theme.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<ThemeMode>(
+                      segments: const [
+                        ButtonSegment(
+                          value: ThemeMode.system,
+                          icon: Icon(Icons.brightness_auto),
+                          label: Text('System'),
+                        ),
+                        ButtonSegment(
+                          value: ThemeMode.light,
+                          icon: Icon(Icons.light_mode),
+                          label: Text('Light'),
+                        ),
+                        ButtonSegment(
+                          value: ThemeMode.dark,
+                          icon: Icon(Icons.dark_mode),
+                          label: Text('Dark'),
+                        ),
+                      ],
+                      selected: {context.watch<ThemeProvider>().themeMode},
+                      onSelectionChanged: (newSelection) {
+                        context.read<ThemeProvider>().setThemeMode(newSelection.first);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           _sectionLabel('Data & Backups'),
           Card(
             margin: const EdgeInsets.only(bottom: 20),
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
+                ListTile(
+                  leading: Icon(Icons.history, color: Colors.indigo.shade600),
+                  title: const Text('Stock Movements Audit Log'),
+                  subtitle: const Text('View history of all restocks, sales, tingi unpacks, and voids'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const StockMovementsScreen(),
+                      ),
+                    );
+                  },
+                ),
+                const Divider(height: 1),
                 ListTile(
                   enabled: !_isExporting,
                   leading: Icon(Icons.table_view, color: Colors.teal.shade600),
@@ -216,14 +284,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _sectionLabel(String text) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: Colors.grey.shade700,
+  Widget _sectionLabel(String text) => Builder(
+    builder: (context) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: Theme.of(context).colorScheme.primary,
+        ),
       ),
     ),
   );

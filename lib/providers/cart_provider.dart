@@ -6,6 +6,20 @@ import '../repositories/sales_repository.dart';
 
 enum CheckoutStatus { idle, processing, success, failure }
 
+enum CartDiscountType { none, seniorPwd, percentage, customFixed }
+
+class CartDiscountInfo {
+  final CartDiscountType type;
+  final double value;
+  final String label;
+
+  const CartDiscountInfo({
+    this.type = CartDiscountType.none,
+    this.value = 0.0,
+    this.label = 'None',
+  });
+}
+
 class CartProvider extends ChangeNotifier {
   final SalesRepository _salesRepository;
 
@@ -14,7 +28,7 @@ class CartProvider extends ChangeNotifier {
   CheckoutStatus _status = CheckoutStatus.idle;
   String? _lastError;
 
-  /// Optional cart-level discount in peso amount.
+  CartDiscountInfo _discountInfo = const CartDiscountInfo();
   double _discountAmount = 0.0;
 
   CartProvider(this._salesRepository);
@@ -23,6 +37,7 @@ class CartProvider extends ChangeNotifier {
   List<CartItem> get lines => List.unmodifiable(_lines.values);
 
   double get subtotal => _lines.values.fold(0, (sum, l) => sum + l.totalPrice);
+  CartDiscountInfo get discountInfo => _discountInfo;
   double get discountAmount => _discountAmount;
   double get total => (subtotal - _discountAmount).clamp(0.0, double.infinity);
   int get itemCount => _lines.length;
@@ -30,13 +45,65 @@ class CartProvider extends ChangeNotifier {
   CheckoutStatus get status => _status;
   String? get lastError => _lastError;
 
-  /// Applies a peso discount to the whole cart.
+  void _recalculateDiscount() {
+    switch (_discountInfo.type) {
+      case CartDiscountType.none:
+        _discountAmount = 0.0;
+        break;
+      case CartDiscountType.seniorPwd:
+        // Statutory 20% Senior Citizen / PWD discount off basic commodities
+        _discountAmount = (subtotal * 0.20).clamp(0.0, subtotal);
+        break;
+      case CartDiscountType.percentage:
+        _discountAmount = (subtotal * (_discountInfo.value / 100.0)).clamp(0.0, subtotal);
+        break;
+      case CartDiscountType.customFixed:
+        _discountAmount = _discountInfo.value.clamp(0.0, subtotal);
+        break;
+    }
+  }
+
+  /// Applies statutory 20% Senior Citizen / PWD discount.
+  void applySeniorPwdDiscount() {
+    _discountInfo = const CartDiscountInfo(
+      type: CartDiscountType.seniorPwd,
+      value: 20.0,
+      label: 'Senior / PWD (20%)',
+    );
+    _recalculateDiscount();
+    notifyListeners();
+  }
+
+  /// Applies custom percentage discount (e.g. 10%).
+  void applyPercentageDiscount(double percent) {
+    final clamped = percent.clamp(0.0, 100.0);
+    _discountInfo = CartDiscountInfo(
+      type: CartDiscountType.percentage,
+      value: clamped,
+      label: '${clamped.toStringAsFixed(0)}% Off',
+    );
+    _recalculateDiscount();
+    notifyListeners();
+  }
+
+  /// Applies a fixed peso discount to the whole cart.
   void setDiscount(double amount) {
-    _discountAmount = amount.clamp(0.0, subtotal);
+    applyFixedDiscount(amount);
+  }
+
+  /// Applies a custom fixed peso discount.
+  void applyFixedDiscount(double amount) {
+    _discountInfo = CartDiscountInfo(
+      type: CartDiscountType.customFixed,
+      value: amount,
+      label: '₱${amount.toStringAsFixed(0)} Off',
+    );
+    _recalculateDiscount();
     notifyListeners();
   }
 
   void clearDiscount() {
+    _discountInfo = const CartDiscountInfo();
     _discountAmount = 0.0;
     notifyListeners();
   }
@@ -55,6 +122,7 @@ class CartProvider extends ChangeNotifier {
     } else {
       _lines[key] = CartItem.fromItem(item, quantity: quantity);
     }
+    _recalculateDiscount();
     notifyListeners();
     return true;
   }
@@ -68,13 +136,13 @@ class CartProvider extends ChangeNotifier {
     } else {
       _lines[key] = entry;
     }
+    _recalculateDiscount();
     notifyListeners();
   }
 
   void removeLine(String key) {
     _lines.remove(key);
-    // Re-clamp discount in case subtotal dropped.
-    _discountAmount = _discountAmount.clamp(0.0, subtotal);
+    _recalculateDiscount();
     notifyListeners();
   }
 
@@ -90,7 +158,7 @@ class CartProvider extends ChangeNotifier {
     } else {
       line.quantity = quantity.clamp(0, line.item!.quantity);
     }
-    _discountAmount = _discountAmount.clamp(0.0, subtotal);
+    _recalculateDiscount();
     notifyListeners();
   }
 
@@ -98,6 +166,7 @@ class CartProvider extends ChangeNotifier {
     _lines.clear();
     _status = CheckoutStatus.idle;
     _lastError = null;
+    _discountInfo = const CartDiscountInfo();
     _discountAmount = 0.0;
     notifyListeners();
   }
@@ -122,10 +191,12 @@ class CartProvider extends ChangeNotifier {
               ),
             )
             .toList(),
+        totalDiscount: _discountAmount,
       );
       _status = CheckoutStatus.success;
       _lastTransactionId = transactionId;
       _lines.clear();
+      _discountInfo = const CartDiscountInfo();
       _discountAmount = 0.0;
       return true;
     } catch (e) {
