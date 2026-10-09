@@ -57,6 +57,15 @@ Phase 4: Sari-Sari Store Specializations & Advanced Features (P3)
   ├── Bluetooth ESC/POS thermal printing & receipt sharing (58mm/80mm) [COMPLETE]
   ├── Stock-in movements audit history logs [COMPLETE]
   └── Customizable Light/Dark/System Theme Mode [COMPLETE]
+
+Phase 5: Architecture, Separation of Concerns & Modularization (Tech Debt)
+  ├── Screen & business logic decoupling (Extract modal sheets & controllers)
+  ├── Consolidate duplicated logic & shared formatters/validators
+  ├── Database DAO decomposition (ItemDao, SalesDao, CustomerDao, StockMovementDao)
+  └── Edge-case regression test suite & unhandled boundary condition tests (TST-01)
+
+Phase 6: Developer Tooling, Version Control & DevOps
+  └── Git repository initialization & clean .gitignore setup [COMPLETE]
 ```
 
 ---
@@ -260,13 +269,36 @@ Phase 4: Sari-Sari Store Specializations & Advanced Features (P3)
     - Extract common UI primitives (`MetricCard`, `SectionHeader`, `SummaryTile`) to eliminate repetitive container styling.
 
 - [ ] **Database DAO (Data Access Object) Decomposition**
-  - **Issue**: `DatabaseHelper` has expanded to ~980 lines, acting as a "God object" combining connection management, migrations, items CRUD, sales queries, customer ledgers, debt history, and stock movement logs.
+  - **Issue**: `DatabaseHelper` has expanded to 1,142 lines, acting as a "God object" combining connection management, migrations, items CRUD, sales queries, customer ledgers, debt history, and stock movement logs.
   - **Remediation**: Split query methods into focused DAOs:
     - `ItemDao` / `ItemRepository`
     - `SalesDao` / `SalesRepository`
     - `CustomerDao` / `CustomerRepository`
     - `StockMovementDao`
     Keep `DatabaseHelper` strictly responsible for SQLite connection pooling, schema lifecycle, and migrations.
+
+- [ ] **Edge-Case Regression Test Suite & Unaccounted Scenario Testing (`TST-01`)**
+  - **Objective**: As screens and databases are modularized, new bugs, unhandled edge cases, and unexpected runtime states must be actively prevented with automated regression tests.
+  - **Coverage Areas**:
+    1. **Financial & Discount Mathematical Boundary Conditions**:
+       - Fixed discount > subtotal (ensure cart total clamps at `₱0.00` and never goes negative).
+       - Odd centavo rounding & remainder distributions across 3+ items (verify zero cent drift in total revenue).
+       - Applying/clearing Senior Citizen & PWD statutory discounts on empty or zero-value carts.
+       - Quick ad-hoc items mixed with regular inventoried items during partial or total discounts.
+    2. **Multi-Unit / *Tingi* Packaging Edge Cases**:
+       - Attempting to unpack when the wholesale parent box has 0 stock (verify state error handling and user notification).
+       - Attempting to unpack when a parent SKU was previously deleted or orphaned.
+       - Cyclic parent-child references (preventing item A from being parent to item B while item B is parent to item A).
+       - Non-positive or non-numeric pack size inputs.
+    3. **Customer Credit / *Utang* Ledger Corner Cases**:
+       - Customer payment exceeding existing debt (handling credit balance / negative debt).
+       - Attempting to delete a customer who still carries an outstanding debt balance.
+       - Rapid sequential transactions and ledger pagination for high-volume customers.
+    4. **Formatting, Validation & Input Extreme Values**:
+       - Malformed or blank barcodes, non-numeric price tags, extreme decimal precision (`₱12.34567`).
+       - Date parsing boundary cases (leap years, month rollovers, timezone boundaries).
+    5. **Architecture Refactoring Safety Net**:
+       - Enforce that every extracted sheet, controller, and DAO maintains 100% test pass rate (`flutter test`) without regressions.
 
 ---
 
