@@ -37,14 +37,23 @@ class Item {
   /// Gross profit per unit sold.
   double get profitPerUnit => price - costPrice;
 
-  /// True when the item has an expiry set and it falls within [daysAhead].
+  /// True when the item has an expiry date that is before today.
+  bool get isExpired {
+    if (expirationDate == null) return false;
+    final expiry = DateTime.tryParse(expirationDate!);
+    if (expiry == null) return false;
+    final today = DateTime.now();
+    final startOfToday = DateTime(today.year, today.month, today.day);
+    return expiry.isBefore(startOfToday);
+  }
+
+  /// True when the item has an expiry set and it falls within [daysAhead] or is already past expiry.
   bool isExpiringSoon({int daysAhead = 7}) {
     if (expirationDate == null) return false;
     final expiry = DateTime.tryParse(expirationDate!);
     if (expiry == null) return false;
     final now = DateTime.now();
-    return expiry.isAfter(now.subtract(const Duration(days: 1))) &&
-        expiry.isBefore(now.add(Duration(days: daysAhead)));
+    return expiry.isBefore(now.add(Duration(days: daysAhead)));
   }
 
   Map<String, dynamic> toMap() => {

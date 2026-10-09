@@ -47,7 +47,10 @@ class _QuickItemSheetState extends State<QuickItemSheet> {
             const SizedBox(height: 4),
             Text(
               'For unbarcoded or loose items not in inventory.',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 14,
+              ),
             ),
             const SizedBox(height: 20),
             TextFormField(

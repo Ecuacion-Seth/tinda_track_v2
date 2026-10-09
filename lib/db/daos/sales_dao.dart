@@ -85,7 +85,7 @@ class SalesDao {
     return db.rawQuery(
       '''
       SELECT s.item_id, s.quantity_sold, s.total_price,
-             COALESCE(i.name, 'Deleted item') AS name
+             COALESCE(i.name, s.quick_label, 'Deleted item') AS name
       FROM sales s
       LEFT JOIN items i ON i.id = s.item_id
       WHERE s.transaction_id = ? AND s.voided = 0
@@ -146,7 +146,8 @@ class SalesDao {
   Future<List<Map<String, dynamic>>> getSalesForExport() async {
     final db = await _db;
     return db.rawQuery('''
-      SELECT s.sold_at, s.transaction_id, COALESCE(i.name, 'Quick Item') AS item_name,
+      SELECT s.sold_at, s.transaction_id,
+             COALESCE(i.name, s.quick_label, 'Quick Item') AS item_name,
              c.name AS category_name, i.price AS unit_price,
              s.quantity_sold, s.total_price, s.voided
       FROM sales s

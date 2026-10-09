@@ -71,9 +71,13 @@ void main() {
       expect(deleted, isNull);
     });
 
-    test('getExpiringItems queries future expiration dates correctly',
+    test('getExpiringItems queries future and past expiration dates correctly',
         () async {
       final today = DateTime.now();
+      final pastDate = today
+          .subtract(const Duration(days: 2))
+          .toIso8601String()
+          .substring(0, 10);
       final expiringSoon =
           today.add(const Duration(days: 3)).toIso8601String().substring(0, 10);
       final farFuture = today
@@ -81,6 +85,15 @@ void main() {
           .toIso8601String()
           .substring(0, 10);
 
+      await itemDao.insertItem({
+        'id': 'exp-0',
+        'name': 'Expired Milk',
+        'category_id': 'cat_drinks',
+        'price': 40.0,
+        'quantity': 5,
+        'expiration_date': pastDate,
+        'updated_at': today.toIso8601String(),
+      });
       await itemDao.insertItem({
         'id': 'exp-1',
         'name': 'Bread Loaf',
@@ -100,9 +113,12 @@ void main() {
         'updated_at': today.toIso8601String(),
       });
 
-      final expiringIn7Days = await itemDao.getExpiringItems(daysAhead: 7);
-      expect(expiringIn7Days.length, equals(1));
-      expect(expiringIn7Days.first['id'], equals('exp-1'));
+      final expiringItems = await itemDao.getExpiringItems(daysAhead: 7);
+      expect(expiringItems.length, equals(2));
+      expect(expiringItems.map((e) => e['id']).toSet(), equals({'exp-0', 'exp-1'}));
+
+      final count = await itemDao.getExpiringItemCount(daysAhead: 7);
+      expect(count, equals(2));
     });
   });
 
@@ -174,6 +190,28 @@ void main() {
       final profit = await salesDao.getTodaysProfit();
       expect(revenue, greaterThanOrEqualTo(50.0));
       expect(profit, greaterThanOrEqualTo(20.0));
+    });
+
+    test('quick_label is stored and displayed in transaction lines', () async {
+      final now = DateTime.now().toIso8601String();
+      final txId = await salesDao.processCheckout([
+        (
+          itemMap: <String, dynamic>{},
+          saleMap: {
+            'id': 'qi-label-sale',
+            'item_id': null,
+            'quick_label': 'Ice Candy Melon',
+            'quantity_sold': 3,
+            'total_price': 15.0,
+            'cost_total': 0.0,
+            'sold_at': now,
+          },
+        ),
+      ]);
+
+      final lines = await salesDao.getTransactionLines(txId);
+      expect(lines.length, equals(1));
+      expect(lines.first['name'], equals('Ice Candy Melon'));
     });
   });
 

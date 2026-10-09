@@ -163,7 +163,10 @@ class TransactionTile extends StatelessWidget {
         ),
         subtitle: Text(
           '${transaction.lineCount} line(s)',
-          style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+          style: TextStyle(
+            fontSize: 13,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
         trailing: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -174,7 +177,7 @@ class TransactionTile extends StatelessWidget {
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
-                color: Colors.green.shade700,
+                color: Theme.of(context).colorScheme.primary,
               ),
             ),
           ],
@@ -203,7 +206,9 @@ class TransactionTile extends StatelessWidget {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.teal.shade50,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .secondaryContainer,
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
@@ -211,7 +216,9 @@ class TransactionTile extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.teal.shade800,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSecondaryContainer,
                               ),
                             ),
                           ),

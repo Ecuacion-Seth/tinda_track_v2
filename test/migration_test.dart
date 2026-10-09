@@ -108,6 +108,14 @@ void main() {
     final stockMovements = await db.query('stock_movements');
     expect(stockMovements, isEmpty);
 
+    // 6. Perform upgrade from v4 to v5
+    await DatabaseHelper.instance.upgradeSchema(db, 4, 5);
+    await DatabaseHelper.instance.verifySchemaIntegrity(db);
+
+    final v5SalesInfo = await db.rawQuery('PRAGMA table_info(sales)');
+    final v5SalesColNames = v5SalesInfo.map((c) => c['name'] as String).toSet();
+    expect(v5SalesColNames.contains('quick_label'), isTrue);
+
     await db.close();
   });
 }

@@ -53,7 +53,7 @@ class DatabaseHelper {
 
     final db = await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -107,6 +107,16 @@ class DatabaseHelper {
       await _createCustomerTables(db);
       await _createStockMovementsTable(db);
     }
+    if (oldVersion < 5) {
+      // v5: quick_label for ad-hoc quick items on sales receipts.
+      final salesCols = await db.rawQuery('PRAGMA table_info(sales)');
+      final hasQuickLabel = salesCols.any((c) => c['name'] == 'quick_label');
+      if (!hasQuickLabel) {
+        await db.execute(
+          'ALTER TABLE sales ADD COLUMN quick_label TEXT',
+        );
+      }
+    }
   }
 
   /// Defensive self-healing check: verifies critical columns exist in the active schema
@@ -139,6 +149,10 @@ class DatabaseHelper {
         await db.execute(
           'ALTER TABLE sales ADD COLUMN discount_amount REAL DEFAULT 0.0',
         );
+      }
+      final hasQuickLabel = salesCols.any((c) => c['name'] == 'quick_label');
+      if (!hasQuickLabel) {
+        await db.execute('ALTER TABLE sales ADD COLUMN quick_label TEXT');
       }
 
       final itemCols = await db.rawQuery('PRAGMA table_info(items)');
@@ -179,8 +193,8 @@ class DatabaseHelper {
     }
   }
 
-  /// Test helper: creates full v4 tables.
-  Future<void> createSchema(Database db) => _createDB(db, 4);
+  /// Test helper: creates full v5 tables.
+  Future<void> createSchema(Database db) => _createDB(db, 5);
 
   /// Test helper: triggers upgrade logic.
   Future<void> upgradeSchema(Database db, int oldVersion, int newVersion) =>
@@ -214,6 +228,7 @@ class DatabaseHelper {
       CREATE TABLE sales (
         id TEXT PRIMARY KEY,
         item_id TEXT,
+        quick_label TEXT,
         quantity_sold INTEGER NOT NULL,
         total_price REAL NOT NULL,
         cost_total REAL DEFAULT 0.0,
@@ -390,8 +405,9 @@ class DatabaseHelper {
       final isWeekend =
           date.weekday == DateTime.saturday ||
           date.weekday == DateTime.sunday;
-      // Payday boost on 15th and last day of month
-      final isPayday = date.day == 15 || date.day == date.month;
+      // Payday boost on 15th and end of month
+      final lastDayOfMonth = DateTime(date.year, date.month + 1, 0).day;
+      final isPayday = date.day == 15 || date.day >= (lastDayOfMonth - 1);
       int salesCount = isWeekend
           ? 8 + random.nextInt(6)
           : 4 + random.nextInt(4);

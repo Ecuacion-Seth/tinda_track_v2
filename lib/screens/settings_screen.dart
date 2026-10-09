@@ -33,7 +33,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     setState(() => _isExporting = true);
     try {
-      final file = await _exportService.buildInventoryCsv(inventory.items);
+      final categoryMap = {
+        for (final c in inventory.categories) c.id: c.name,
+      };
+      final file = await _exportService.buildInventoryCsv(
+        inventory.items,
+        categoryMap: categoryMap,
+      );
       await SharePlus.instance.share(ShareParams(files: [file]));
     } catch (_) {
       _showMessage('Export failed. Try again.', isError: true);

@@ -195,21 +195,29 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
             width: double.infinity,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: Colors.teal.shade50,
+              color: Theme.of(context).colorScheme.primaryContainer,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Column(
               children: [
-                const Text(
+                Text(
                   'TOTAL DUE',
-                  style: TextStyle(fontSize: 15, letterSpacing: 1.5),
+                  style: TextStyle(
+                    fontSize: 15,
+                    letterSpacing: 1.5,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
+                  ),
                 ),
                 if (widget.cart.discountAmount > 0)
                   Text(
                     'Subtotal: ${AppFormatters.peso(widget.cart.subtotal)}',
                     style: TextStyle(
                       fontSize: 14,
-                      color: Colors.grey.shade600,
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onPrimaryContainer
+                          .withValues(alpha: 0.7),
                       decoration: TextDecoration.lineThrough,
                     ),
                   ),
@@ -218,7 +226,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                   style: TextStyle(
                     fontSize: 36,
                     fontWeight: FontWeight.w900,
-                    color: Colors.teal.shade700,
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
                   ),
                 ),
                 if (widget.cart.discountAmount > 0)
@@ -227,7 +235,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: Colors.green.shade100,
+                      color: Theme.of(context).colorScheme.tertiaryContainer,
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
@@ -235,7 +243,8 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: Colors.green.shade900,
+                        color:
+                            Theme.of(context).colorScheme.onTertiaryContainer,
                       ),
                     ),
                   ),
@@ -334,10 +343,10 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                 DenomButton(
                   label: 'Exact',
                   onTap: () => _setCash(total),
-                  color: Colors.teal,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
                 for (final d in _denominations)
-                  if (d >= total * 0.9)
+                  if (d >= total)
                     DenomButton(
                       label: '₱${d.toStringAsFixed(0)}',
                       onTap: () => _setCash(d),
@@ -354,8 +363,8 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
               color: !sufficient
                   ? Colors.red.shade400
                   : change > 0
-                      ? Colors.blue.shade600
-                      : Colors.grey,
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 16),

@@ -14,7 +14,20 @@ class ExportService {
 
   ExportService(this._db);
 
-  Future<XFile> buildInventoryCsv(List<Item> items) async {
+  Future<XFile> buildInventoryCsv(
+    List<Item> items, {
+    Map<String, String>? categoryMap,
+  }) async {
+    Map<String, String> resolvedCategories = categoryMap ?? {};
+    if (resolvedCategories.isEmpty) {
+      try {
+        final cats = await _db.getCategories();
+        resolvedCategories = {
+          for (final c in cats) c['id'] as String: c['name'] as String,
+        };
+      } catch (_) {}
+    }
+
     final lines = <String>[
       csvRow([
         'Name',
@@ -32,7 +45,7 @@ class ExportService {
       for (final item in items)
         csvRow([
           item.name,
-          item.categoryId,
+          resolvedCategories[item.categoryId] ?? item.categoryId,
           item.price.toStringAsFixed(2),
           item.costPrice.toStringAsFixed(2),
           item.profitPerUnit.toStringAsFixed(2),

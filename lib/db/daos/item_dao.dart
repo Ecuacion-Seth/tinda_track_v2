@@ -140,23 +140,21 @@ class ItemDao {
     return db.rawQuery(sql, whereArgs);
   }
 
-  /// Returns items expiring within [daysAhead] days.
+  /// Returns items expiring within [daysAhead] days or already expired.
   Future<List<Map<String, dynamic>>> getExpiringItems({
     int daysAhead = 7,
   }) async {
     final db = await _db;
     final now = DateTime.now();
-    final future = now.add(Duration(days: daysAhead)).toIso8601String();
-    final today = now.toIso8601String().substring(0, 10);
+    final future = now.add(Duration(days: daysAhead)).toIso8601String().substring(0, 10);
     return db.rawQuery(
       '''
       SELECT * FROM items
       WHERE expiration_date IS NOT NULL
-        AND expiration_date >= ?
         AND expiration_date <= ?
       ORDER BY expiration_date ASC
       ''',
-      [today, future.substring(0, 10)],
+      [future],
     );
   }
 
@@ -186,17 +184,15 @@ class ItemDao {
   Future<int> getExpiringItemCount({int daysAhead = 7}) async {
     final db = await _db;
     final future =
-        DateTime.now().add(Duration(days: daysAhead)).toIso8601String();
-    final today = DateTime.now().toIso8601String().substring(0, 10);
+        DateTime.now().add(Duration(days: daysAhead)).toIso8601String().substring(0, 10);
     return Sqflite.firstIntValue(
           await db.rawQuery(
             '''
           SELECT COUNT(*) as count FROM items
           WHERE expiration_date IS NOT NULL
-            AND expiration_date >= ?
             AND expiration_date <= ?
           ''',
-            [today, future.substring(0, 10)],
+            [future],
           ),
         ) ??
         0;

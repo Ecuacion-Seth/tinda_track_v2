@@ -77,14 +77,20 @@ class ReceiptPanel extends StatelessWidget {
                         dense: true,
                         leading: CircleAvatar(
                           backgroundColor: line.isQuick
-                              ? Colors.orange.shade100
-                              : Colors.teal.shade100,
+                              ? Theme.of(context).colorScheme.tertiaryContainer
+                              : Theme.of(context).colorScheme.secondaryContainer,
                           child: Text(
                             '${line.quantity}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.bold,
-                              color: Colors.black87,
+                              color: line.isQuick
+                                  ? Theme.of(context)
+                                      .colorScheme
+                                      .onTertiaryContainer
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .onSecondaryContainer,
                             ),
                           ),
                         ),

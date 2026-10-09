@@ -60,6 +60,30 @@ void main() {
       expect(kept.barcode, '4800361397003');
       expect(kept.quantity, 9);
     });
+
+    test('isExpired and isExpiringSoon identify past and upcoming dates', () {
+      final now = DateTime.now();
+      final pastDate = now.subtract(const Duration(days: 2)).toIso8601String().substring(0, 10);
+      final soonDate = now.add(const Duration(days: 3)).toIso8601String().substring(0, 10);
+      final futureDate = now.add(const Duration(days: 30)).toIso8601String().substring(0, 10);
+
+      final expiredItem = makeItem().copyWith(expirationDate: pastDate);
+      final soonItem = makeItem().copyWith(expirationDate: soonDate);
+      final futureItem = makeItem().copyWith(expirationDate: futureDate);
+      final noExpiryItem = makeItem().copyWith(expirationDate: null);
+
+      expect(expiredItem.isExpired, isTrue);
+      expect(expiredItem.isExpiringSoon(), isTrue);
+
+      expect(soonItem.isExpired, isFalse);
+      expect(soonItem.isExpiringSoon(), isTrue);
+
+      expect(futureItem.isExpired, isFalse);
+      expect(futureItem.isExpiringSoon(), isFalse);
+
+      expect(noExpiryItem.isExpired, isFalse);
+      expect(noExpiryItem.isExpiringSoon(), isFalse);
+    });
   });
 
   group('CartItem', () {

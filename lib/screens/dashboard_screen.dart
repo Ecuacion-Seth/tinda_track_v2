@@ -99,14 +99,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   ) {
     final insights = <_Insight>[];
 
-    // Expiring soon
+    // Expiring / Expired items
     if (expiringCount > 0) {
       insights.add(
         _Insight(
-          2,
+          1,
           Icons.hourglass_bottom,
-          '$expiringCount item${expiringCount == 1 ? '' : 's'} expiring within 7 days',
-          'Check inventory and sell or remove before expiry.',
+          '$expiringCount item${expiringCount == 1 ? '' : 's'} expiring soon or past expiry',
+          'Review inventory to sell or discard before/after expiry.',
         ),
       );
     }

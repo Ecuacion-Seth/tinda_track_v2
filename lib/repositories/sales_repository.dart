@@ -44,6 +44,7 @@ class SalesRepository {
             saleMap: <String, dynamic>{
               'id': _db.newId(),
               'item_id': line.item?.id, // null for quick items
+              'quick_label': line.quickLabel,
               'quantity_sold': line.quantitySold,
               'total_price': lineNet,
               'cost_total': line.unitCost * line.quantitySold,

@@ -1,305 +1,263 @@
 # TindaTrack v2 — Engineering & Feature Roadmap
 
-This document serves as the master backlog, defect tracker, and engineering roadmap for **TindaTrack v2**. It incorporates findings from the system audit, critical stability bug fixes, camera and ML inference speed optimizations, dark mode design upgrades, academic requirement compliance, and safe non-breaking upgrade protocols.
+This document serves as the master backlog, defect tracker, and engineering roadmap for **TindaTrack v2**. It prioritizes newly identified functional bug fixes, UI/Dark Mode token systemization, and architecture improvements, while recording the verified completion of the v2.0 foundation (Phases 0–6).
 
 ---
 
 ## 📊 Status Matrix & Issue Tracker
 
+### 🚨 Active Backlog (Phases 7 & 8)
+
 | ID | Phase | Component | Priority | Status | Description |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| **PRT-01** | Phase 0 | QA / Protocol | **P0 (Critical)** | 🟢 Done | Safe dependency & non-breaking upgrade protocol |
-| **BUG-01** | Phase 0 | Database / SQLite | **P0 (Blocker)** | 🟢 Done | Missing `cost_total` column migration in `_upgradeDB` |
-| **BUG-02** | Phase 0 | Automated Testing | **P0 (Blocker)** | 🟢 Done | Tuple signature mismatch in `test/repositories_test.dart` |
-| **BLD-01** | Phase 0 | Build / Gradle | **P0 (Critical)** | 🟢 Done | Resolve KGP Built-in Kotlin warning (`mobile_scanner ^7.4.2`) |
-| **PERF-01** | Phase 1 | Scanner / Camera | **P1 (High)** | 🟢 Done | Barcode autofocus, format filtering & `scanWindow` ROI |
-| **PERF-02** | Phase 1 | AI Vision / ML | **P1 (High)** | 🟢 Done | 720p resolution preset & decoupled multi-model pipeline |
-| **PERF-03** | Phase 1 | Database / UI | **P1 (High)** | 🟢 Done | Catalog pagination (`LIMIT / OFFSET`) for 1,000+ items |
-| **UI-01** | Phase 2 | Design / Dark Mode | **P1 (High)** | 🟢 Done | Replace hardcoded dark text (`black54`, etc.) with theme tokens |
-| **UI-02** | Phase 2 | Design / Theme | **P1 (High)** | 🟢 Done | Modernize dark AppBar (`#18181B`) and surface palette |
-| **UI-03** | Phase 2 | Design / Contrast | **P1 (High)** | 🟢 Done | Harmonize high-contrast banners and card surfaces |
-| **REQ-01** | Phase 3 | Inventory / Camera | **P2 (Medium)** | ⚪ Planned | Camera photo scan-to-restock workflow |
-| **REQ-02** | Phase 3 | ML Analytics | **P2 (Medium)** | ⚪ Planned | Align Gradient Boosting model vs. rolling average |
-| **REQ-03** | Phase 3 | Cloud / Sync | **P2 (Medium)** | ⚪ Planned | Offline-first sync with queue & connectivity listeners |
-| **BIZ-01** | Phase 4 | Sari-Sari Retail | **P3 (Feature)** | ⚪ Planned | Multi-unit *Tingi* bulk-to-piece unpack breakdown |
-| **BIZ-02** | Phase 4 | Sari-Sari Retail | **P3 (Feature)** | ⚪ Planned | Senior Citizen/PWD discounts & promotions engine |
-| **BIZ-03** | Phase 4 | POS Hardware | **P3 (Feature)** | ⚪ Planned | Bluetooth ESC/POS thermal printing |
+| **FIX-01** | Phase 7 | Database / POS | **P0 (Blocker)** | 🟢 Done | Persist ad-hoc quick item labels; fix `"Deleted item"` in Sales History |
+| **FIX-02** | Phase 7 | Inventory / Alerts | **P1 (High)** | 🟢 Done | Fix expiry alert query to include past-due/already-expired items |
+| **FIX-03** | Phase 7 | Database / Analytics | **P2 (Medium)** | 🟢 Done | Correct seed data payday logic (`date.day == date.month` anomaly) |
+| **FIX-04** | Phase 7 | POS / Cashier | **P2 (Medium)** | 🟢 Done | Fix cash keypad showing insufficient denomination buttons (`* 0.9`) |
+| **FIX-05** | Phase 7 | Data / CSV Export | **P2 (Medium)** | 🟢 Done | Export human-readable category names instead of raw IDs in Inventory CSV |
+| **THEME-01**| Phase 8 | UI / Theming | **P1 (High)** | 🟢 Done | Modernize `CheckoutSheet` Total Due box with adaptive Material 3 tokens |
+| **THEME-02**| Phase 8 | UI / Theming | **P1 (High)** | 🟢 Done | Replace hardcoded pastel quantity pills in `SalesHistoryScreen` |
+| **THEME-03**| Phase 8 | UI / Theming | **P1 (High)** | 🟢 Done | Modernize `ReceiptDialog` monospace preview container for dark mode |
+| **THEME-04**| Phase 8 | UI / Theming | **P1 (High)** | 🟢 Done | Standardize `StatTile` and `StatCard` labels to `onSurfaceVariant` |
+| **THEME-05**| Phase 8 | UI / Theming | **P2 (Medium)** | 🟢 Done | Replace hardcoded grey subtitle in `QuickItemSheet` |
+| **BLD-02** | Maintenance | Gradle / AGP | **P3 (Deferred)**| ⚪ Tracking | AGP 9.1+ Built-in Kotlin migration & Gradle 10 forward compatibility |
 
 ---
 
-## 🧭 Phasing & Priority Overview
+## 🧭 Phasing & Implementation Roadmap
 
 ```
-Phase 0: Critical Bug Fixes, Safe Upgrades & Non-Breaking Migration (P0 — Immediate Action)
-  ├── Safe Dependency & Plugin Upgrade Protocol (zero conflicts / zero breaks)
-  ├── Fix missing SQLite migration for `cost_total` in `sales` table
-  ├── Fix compilation errors in `test/repositories_test.dart`
-  └── Resolve Flutter Built-in Kotlin / KGP deprecation warning in `mobile_scanner`
+Phase 7: Functional & Data Integrity Defect Remediation (P0 / P1) — [COMPLETED]
+  ├── [x] FIX-01: Schema migration v5 & SalesDao ad-hoc quick label persistence
+  ├── [x] FIX-02: Expiry alert query expansion (past expired + upcoming expiries)
+  ├── [x] FIX-03: Payday logic alignment in seed database generation
+  ├── [x] FIX-04: Strict covering denomination filter on cashier tender keypad
+  └── [x] FIX-05: Inventory CSV export category name resolution
 
-Phase 1: Performance & Scanner Latency Optimization (P1)
-  ├── Eliminate barcode scanner multi-second latency (autofocus, formats, scanWindow)
-  ├── Accelerate AI photo scanner (720p resolution tuning & ML pipeline decoupling)
-  └── Paginate inventory database queries (`LIMIT / OFFSET`)
+Phase 8: Complete UI Semantic Token Modernization (Light & Dark Mode Neutrality) (P1) — [COMPLETED]
+  ├── [x] THEME-01: CheckoutSheet Total Due container adaptive tokens
+  ├── [x] THEME-02: SalesHistoryScreen quantity badge tokens
+  ├── [x] THEME-03: ReceiptDialog theme-adaptive monospace paper container
+  ├── [x] THEME-04: StatTile & StatCard secondary text onSurfaceVariant tokens
+  └── [x] THEME-05: QuickItemSheet subtitle onSurfaceVariant token
 
-Phase 2: UI / UX Overhaul & Dark Mode Modernization (P1)
-  ├── Replace hardcoded black/gray text colors with theme-adaptive tokens
-  ├── Redesign dark theme palette (eliminate murky brown AppBar, refine charcoal/slate)
-  └── Harmonize high-contrast banners and card surfaces in dark mode
-
-Phase 3: Functional Requirements Alignment (P2)
-  ├── Camera photo product capture for inventory restocking
-  ├── ML predictive analytics alignment (Gradient Boosting / Seasonal Moving Average)
-  └── [OMITTED] Cloud synchronization (Retained 100% offline-first local SQLite architecture)
-
-Phase 4: Sari-Sari Store Specializations & Advanced Features (P3)
-  ├── Bulk-to-retail unit breakdown (Tingi unpack mechanics) [COMPLETE]
-  ├── Discounts & promotions engine (Senior/PWD & custom markdowns) [COMPLETE]
-  ├── Bluetooth ESC/POS thermal printing & receipt sharing (58mm/80mm) [COMPLETE]
-  ├── Stock-in movements audit history logs [COMPLETE]
-  └── Customizable Light/Dark/System Theme Mode [COMPLETE]
-
-Phase 5: Architecture, Separation of Concerns & Modularization (Tech Debt)
-  ├── Screen & business logic decoupling (Extract modal sheets & controllers)
-  ├── Consolidate duplicated logic & shared formatters/validators
-  ├── Database DAO decomposition (ItemDao, SalesDao, CustomerDao, StockMovementDao)
-  └── Edge-case regression test suite & unhandled boundary condition tests (TST-01)
-
-Phase 6: Developer Tooling, Version Control & DevOps
-  └── Git repository initialization & clean .gitignore setup [COMPLETE]
+Maintenance & Upstream Tooling
+  └── [ ] BLD-02: Android Gradle Plugin 10 & Kotlin DSL forward compatibility tracking
 ```
 
 ---
 
-## 🚨 Phase 0: Critical Bug Fixes, Safe Upgrades & Non-Breaking Migration (P0)
+## 🚨 Phase 7: Functional & Data Integrity Defect Remediation
 
-- [x] **Safe Dependency & Plugin Upgrade Protocol (Zero-Conflict / Zero-Break Verification)**
-  - **Objective**: Ensure that when upgrading plugins (e.g., `mobile_scanner`), build tools (Gradle, Kotlin, AGP), or internal schemas, changes are introduced seamlessly without build failures, runtime conflicts, API signature breaks, or user data corruption.
-  - **Verification Checklist**:
-    1. **Dependency Compatibility Matrix & Lockfile Auditing**:
-       - Verify that bumped versions (e.g., `mobile_scanner: ^7.4.2`) do not conflict with CameraX transitive dependencies used by `camera: ^0.12.0+2` or ML Kit libraries (`google_mlkit_*`).
-       - Ensure Gradle JVM compatibility (`JavaVersion.VERSION_17`) and Kotlin versioning (`org.jetbrains.kotlin.android: 2.4.0`) remain unified across all Android subprojects.
-    2. **Automated Non-Breaking Database Migration Test**:
-       - Create an automated test that boots test databases seeded with v1, v2, and v3 schemas, applies `_upgradeDB()`, and verifies that 100% of existing items, sales history, customer records, and debt logs remain intact with zero crashes or column errors.
-       - Implement automatic pre-migration SQLite snapshots (`tindatrack_pre_migration.db`) before any DDL script runs, enabling instant rollback if an unexpected error occurs during schema evolution.
-    3. **Continuous Compilation & Interface Contract Checks**:
-       - Enforce `flutter analyze` and `flutter test` as blocking verification steps before merging or deploying any changes, preventing type/record signature mismatches (like the `processCheckout` tuple compilation error) from ever reaching production.
-    4. **Hardware & Camera Bridge Validation**:
-       - Perform real-device smoke tests after plugin updates to verify camera permission handling, barcode detection callbacks, torch toggling, and memory deallocation on Android API 21+ hardware.
-
-- [x] **Fix Missing SQLite Migration for `cost_total` in `sales` Table**
-  - **Issue**: Devices upgrading from database versions 1, 2, or 3 crash with `DatabaseException: no such column: cost_total` when completing a sale, viewing dashboard profit, or loading monthly reports.
-  - **Root Cause**: `DatabaseHelper._upgradeDB` handles version 4 by adding `cost_price` and `expiration_date` to `items`, but omits `ALTER TABLE sales ADD COLUMN cost_total REAL DEFAULT 0.0`.
-  - **Remediation**:
-    - Add `ALTER TABLE sales ADD COLUMN cost_total REAL DEFAULT 0.0;` inside `_upgradeDB` for `oldVersion < 4`.
-    - Implement a defensive self-healing schema check in `DatabaseHelper` on startup (verify columns via `PRAGMA table_info(sales)` and append missing columns if absent).
-
-- [x] **Fix Compile Errors in `test/repositories_test.dart`**
-  - **Issue**: Automated tests fail to compile: `A value of type '({Item item, int quantitySold})' can't be assigned to a variable of type '({Item? item, int quantitySold, String? quickLabel, double unitCost, double unitPrice})'`.
-  - **Root Cause**: `SalesRepository.processCheckout` signature was expanded to support ad-hoc quick items and profit tracking, but unit tests were not updated to supply `quickLabel`, `unitCost`, and `unitPrice`.
-  - **Remediation**: Update test invocations in `test/repositories_test.dart` (lines 123, 139, 189, 218) to match the new record type and restore CI/test green status.
-
-- [x] **Upgrade `mobile_scanner` for Flutter Built-in Kotlin Support**
-  - **Issue**: Build warning appears: `WARNING: Your app uses the following plugins that apply Kotlin Gradle Plugin (KGP): mobile_scanner. Future versions of Flutter will fail to build...`
-  - **Root Cause**: Cached `mobile_scanner: 7.4.0` manually applies the legacy Kotlin Gradle Plugin (`apply plugin: 'kotlin-android'`) instead of leveraging Flutter's built-in Kotlin compilation.
-  - **Remediation**:
-    - Update `pubspec.yaml` to `mobile_scanner: ^7.4.2` (or latest).
-    - Run `flutter pub upgrade mobile_scanner` to pull the version migrated to Kotlin DSL and Built-in Kotlin.
-
-- [ ] **AGP 9.1+ Built-in Kotlin Migration & Gradle 10 Forward Compatibility (BLD-02)**
-  - **Issue**: Gradle 9.3 logs deprecation warnings across all 13 Android plugins: `WARNING: The option setting 'android.builtInKotlin=false' is deprecated. The current default is 'true'. It will be removed in version 10.0 of the Android Gradle plugin.`
-  - **Risk Analysis**: Not currently breaking builds (verification confirmed `gradlew :app:assembleDebug` succeeds with code 0). However, future Gradle 10 / AGP 10 updates will reject `android.builtInKotlin=false` and legacy `org.jetbrains.kotlin.android` plugin declarations.
-  - **Remediation**:
-    - Audit all third-party Android plugin subprojects for AGP 9+ built-in Kotlin compatibility.
-    - Transition `android.builtInKotlin=true` in `gradle.properties` when plugin dependencies support native Built-in Kotlin compilation.
-
----
-
-## ⚡ Phase 1: Performance & Scanner Latency Optimization (P1)
-
-- [x] **Eliminate Barcode Scanner Latency & Multi-Second Recognition Delay**
-  - **Issue**: Pointing the camera at a product barcode takes several seconds to recognize or fails to scan promptly.
-  - **Root Causes**:
-    1. **Unfiltered Barcode Formats**: In `ScannerScreen`, `MobileScannerController()` is initialized with no format restrictions, forcing ML Kit to search every frame for all 13+ 1D/2D formats (QR, Aztec, Data Matrix, PDF417, Codabar, Code 39, Code 93, Code 128, EAN-8, EAN-13, ITF, UPC-A, UPC-E). This significantly increases per-frame inference time.
-    2. **Autofocus Hunting at Close Range**: Holding a phone 10–20 cm from a small barcode causes camera focus hunting on budget/mid-range devices. No auto-focus tap or macro/zoom configuration exists on the controller.
-    3. **Missing `scanWindow` Region-of-Interest (ROI)**: While the UI draws a yellow visual framing box (`250x150`), `MobileScanner` does not configure `scanWindow`. ML Kit scans the entire high-res viewfinder rather than cropping inference strictly to the center box.
-    4. **Inconsistent Formats Between Screens**: In `EditItemScreen`, `_BarcodeSheet` restricts formats *only* to `[BarcodeFormat.ean13]`, which completely fails on items with UPC-A or Code 128 barcodes.
-    5. **Camera Teardown Loop (`stop()` / `start()`)**: On scan detection, calling `await scannerController.stop()` and `start()` tears down the Android camera HAL, introducing frame freezes and stutter between scans.
-  - **Remediation**:
-    - Restrict `MobileScannerController.formats` to common retail 1D formats (`[BarcodeFormat.ean13, BarcodeFormat.ean8, BarcodeFormat.upcA, BarcodeFormat.upcE, BarcodeFormat.code128]`).
-    - Provide a calibrated `scanWindow: Rect` corresponding to the HUD viewfinder so ML Kit processes only the center crop, drastically reducing pixel processing area.
-    - Set `detectionSpeed: DetectionSpeed.normal` or `noDuplicates`.
-    - Enable tap-to-focus on the camera preview to lock immediately on close-up barcodes.
-    - Keep `scannerController` running continuously without `stop()`/`start()` hardware teardowns, debouncing in memory.
-
-- [x] **Accelerate AI Photo Scanner (Resolution & Multi-Model Inferences)**
-  - **Issue**: Capturing a photo takes 2–5 seconds on budget and mid-range devices before findings appear.
-  - **Root Cause**:
-    - Camera initializes at `ResolutionPreset.high` (1080p/4K), causing large memory footprints and slow disk JPEG encoding.
-    - `_captureAndAnalyze` runs three heavy ML models concurrently via `Future.wait`: Object Detection + Image Labeling + Latin OCR on the multi-megapixel image.
-  - **Remediation**:
-    - Change camera resolution preset to `ResolutionPreset.medium` (720p), which is optimal for OCR and mobile labeling while drastically cutting inference latency.
-    - Optimize inference sequence: run lightweight Object Detection and OCR first; only trigger Image Labeler if OCR yields low-confidence text matches.
-    - Avoid full disk roundtrips where streaming camera image frames or in-memory buffers can be passed directly.
-
-- [x] **Fix AI Photo Scanner Overcounting & Multi-Item False Positives**
-  - **Issue**: Scanning a single physical product consistently generated multiple detected items or inflated quantities (e.g. 1 can mistaken as 3 cans, or 1 noodle pack matching multiple sibling flavor variants).
-  - **Root Causes**:
-    1. **ML Kit Object Detector Over-Segmentation**: Without spatial filtering, ML Kit generated 2–4 sub-bounding boxes per item (outer packaging, logos, labels, caps), inflating `detectedObjects.length` and setting quantity > 1.
-    2. **Ubiquitous Packaging Stop-Words**: Words like "sachet", "instant", "powder", "noodles", "bottle" qualified as solo tokens, matching unrelated items store-wide.
-    3. **Lack of Dominant Match Pruning**: When OCR returned product keywords, all items meeting minimum threshold were returned regardless of whether one candidate had a dominant score.
-    4. **Unselective Cart Commit**: The review dialog only had an "ADD ALL" button with no individual item selection or quantity adjustment.
-  - **Remediation**:
-    - Implemented `ObjectDetectionService.filterDistinctBoxes`: minimum area filtering, containment suppression (>50% area overlap inside larger parent), and IoU NMS (>0.35).
-    - Added `_genericGroceryStopWords` in `item_matcher.dart` prohibiting ubiquitous packaging terms from triggering solo matches.
-    - Implemented dominant match pruning in `matchItemsToKeywords`: if top match score $\ge 2$, strictly lower-scoring runner-ups are dropped, ranking ties by name token coverage ratio.
-    - Upgraded review card in `AiPhotoScanner` with interactive quantity steppers (`-` / `+`) and per-item "+ Add" buttons alongside "Confirm Add" / "Add All".
-
-- [x] **Catalog Database Pagination & Virtualization**
-  - **Issue**: `getAllItems()` in `DatabaseHelper` loads all catalog rows into memory at once.
-  - **Remediation**: Migrate from full in-memory list loads to paginated queries (`LIMIT / OFFSET` or cursor-based scrolling) in `InventoryScreen` to guarantee 60 FPS when store inventories scale past 1,000 SKUs.
+### 1. Persist Ad-Hoc Quick Item Names in Sales & Receipts (FIX-01)
+- **Component**: `DatabaseHelper`, `SalesDao`, `SalesRepository`, `TransactionLine`
+- **Priority**: **P0 (Blocker)**
+- **Issue**:
+  When a cashier enters an unbarcoded quick item (e.g. *"Ice Candy"*, *"Eggs x6"*, *"Garlic"*) via `QuickItemSheet`, `line.quickLabel` is passed into `SalesRepository.processCheckout()`, but is **omitted from the `sales` table insert** because the table lacks a label column.
+  When viewing receipts in `SalesHistoryScreen`, `SalesDao.getTransactionLines` runs:
+  ```sql
+  SELECT s.item_id, s.quantity_sold, s.total_price,
+         COALESCE(i.name, 'Deleted item') AS name
+  FROM sales s LEFT JOIN items i ON i.id = s.item_id
+  ```
+  Since `item_id` is null for quick items, the line permanently displays as **`"Deleted item"`** instead of the entered name.
+- **Root Cause**:
+  Lack of a dedicated `quick_label` or `custom_name` column in the `sales` SQLite table schema.
+- **Alternatives & Proposed Solutions**:
+  - **Option A (Recommended — Schema v5 Migration with Self-Healing)**:
+    1. Increment database version to `5` in `DatabaseHelper`.
+    2. Add migration block in `_upgradeDB`:
+       ```sql
+       ALTER TABLE sales ADD COLUMN quick_label TEXT;
+       ```
+    3. Include `quick_label` in defensive `verifySchemaIntegrity` startup check.
+    4. Update `SalesRepository.processCheckout` to include `'quick_label': line.quickLabel` in `saleMap`.
+    5. Update `SalesDao.getTransactionLines`:
+       ```sql
+       SELECT s.item_id, s.quantity_sold, s.total_price,
+              COALESCE(i.name, s.quick_label, 'Quick Item') AS name
+       FROM sales s LEFT JOIN items i ON i.id = s.item_id
+       ```
+    6. Update `SalesDao.getSalesForExport`:
+       ```sql
+       COALESCE(i.name, s.quick_label, 'Quick Item') AS item_name
+       ```
+  - **Option B (Query-Only Hotfix — Zero Migration)**:
+    Change fallback string in `SalesDao.getTransactionLines` from `'Deleted item'` to `'Quick Item'`. 
+    *Drawback*: Generic label only; loses the cashier's custom description ("Ice Candy").
+- **Verification Plan**:
+  Add unit tests in `test/daos_test.dart` and `test/repositories_test.dart` asserting that checkout with an ad-hoc item preserves `quickLabel` in `getTransactionLines` and CSV exports.
 
 ---
 
-## 🎨 Phase 2: UI / UX Overhaul & Dark Mode Modernization (P1)
-
-- [x] **Eliminate Hardcoded Dark Text in Dark Mode**
-  - **Issue**: Text rendered with hardcoded `Colors.black54`, `Colors.black87`, or `Colors.black26` is illegible against dark backgrounds (`#121212` / `#1A1A1A`).
-  - **Affected Files**:
-    - `lib/widgets/empty_state.dart` (subtitle hint text)
-    - `lib/screens/dashboard_screen.dart` (empty state cards, chart axis labels)
-    - `lib/screens/customers_screen.dart` (phone numbers, debt notes, timestamps, empty state icons)
-    - `lib/screens/scanner_screen.dart` (quick item sheets, checkout totals, cashier line items)
-    - `lib/screens/inventory_screen.dart` (item subtitles)
-  - **Remediation**: Replace all hardcoded black/gray text styles with `Theme.of(context).colorScheme.onSurfaceVariant` or `textTheme.bodyMedium`.
-
-- [x] **Refine Dark Theme Color Palette**
-  - **Issue**: The dark `AppBarTheme` uses `backgroundColor: const Color(0xFF1C1600)`, which displays as a muddy, greenish-yellow brown.
-  - **Remediation**:
-    - Redesign `_buildDarkTheme()` in `lib/main.dart`:
-      - App bar: Deep charcoal/slate (`#18181B` or `#1E1E1E`) with vibrant amber accents (`Colors.amber.shade400`).
-      - Scaffold background: True OLED/Material dark (`#121212` or `#0F172A`).
-      - Cards: Elevated dark slate (`#1E222B` / `#1E1E1E`) with subtle 1px border outlines (`Border.all(color: Colors.white12)`).
-
-- [x] **Harmonize Dark Mode Banners and Cards**
-  - **Issue**: `MonthlyReportScreen` displays a bright `Colors.amber.shade700` container banner directly underneath the dark app bar, creating an abrasive visual clash.
-  - **Remediation**: Use adaptive primary container colors (`colorScheme.primaryContainer`) with corresponding `onPrimaryContainer` text across all screen headers.
-
-- [x] **Customizable Light / Dark / System Theme Mode in Settings**
-  - **Requirement**: Allow store owners to explicitly choose their preferred display mode (**System Default**, **Light Mode**, or **Dark Mode**) in the Settings menu rather than exclusively mirroring device system state.
-  - **Implementation**:
-    - Implemented `ThemeProvider` backed by SQLite key-value settings (`app_settings` table) ensuring persistence across cold starts without external plugins.
-    - Added clean **"Appearance"** `SegmentedButton<ThemeMode>` in `SettingsScreen` supporting System, Light, and Dark modes.
-    - Bound `themeMode` to `MaterialApp` in `lib/main.dart`.
-    - Modernized section headers with adaptive colors (`Theme.of(context).colorScheme.primary`).
+### 2. Include Already-Expired Goods in Expiry Alerts (FIX-02)
+- **Component**: `ItemDao`, `Item`, `DashboardScreen`
+- **Priority**: **P1 (High)**
+- **Issue**:
+  `ItemDao.getExpiringItems` and `ItemDao.getExpiringItemCount` use:
+  ```sql
+  WHERE expiration_date IS NOT NULL
+    AND expiration_date >= ? -- bound to today
+    AND expiration_date <= ? -- bound to today + 7 days
+  ```
+  And `Item.isExpiringSoon` checks `expiry.isAfter(now.subtract(const Duration(days: 1)))`.
+  If an item expired yesterday or last week, it **drops off the alert completely** and is neither counted in `expiringItemCount` nor shown in queries. In retail operations, items that are *already expired* are higher priority for removal than items expiring in 6 days.
+- **Root Cause**:
+  Lower bound constraint (`expiration_date >= today`) filtering out past-due inventory.
+- **Alternatives & Proposed Solutions**:
+  - **Option A (Recommended — Dual Urgency: Expired vs. Expiring Soon)**:
+    1. Update `ItemDao.getExpiringItems` to query `expiration_date <= ?` (up to `today + daysAhead`), sorting by `expiration_date ASC`.
+    2. Add `bool get isExpired` to `Item` model (`expiry.isBefore(now)`).
+    3. On `DashboardScreen`, differentiate tiers in `_buildInsights`:
+       - Tier 1 (Critical Red): *"X item(s) already expired — remove from shelf immediately."*
+       - Tier 2 (Warning Orange): *"Y item(s) expiring within 7 days."*
+  - **Option B (Combined Lower Bound Removal)**:
+    Query `expiration_date <= ?` without segmentation, grouping expired and expiring into a single count.
+- **Verification Plan**:
+  Unit test in `test/daos_test.dart` ensuring items with past expiration dates (e.g. yesterday, 3 days ago) are included in `getExpiringItems` and `getExpiringItemCount`.
 
 ---
 
-## 📦 Phase 3: Functional Requirements Alignment (P2)
-
-- [x] **Camera Photo Product Capture for Inventory Restock**
-  - **Requirement**: Allow store owners to update inventory by capturing a product photo using the camera.
-  - **Implementation**:
-    - Upgraded `AiPhotoScanner` with `AiPhotoScanMode.restock`, interactive count steppers, audit trail integration, and out-of-stock recognition.
-    - Added full-screen camera restocking via `RestockScanScreen` accessible directly from `InventoryScreen` ("Scan to Restock") and `EditItemScreen` ("Count with camera").
-    - Restock updates atomically increment catalog quantities and record audit entries in the `stock_movements` table.
-
-- [x] **Predictive ML Model Alignment (Gradient Boosting vs. Rolling Average)**
-  - **Requirement**: Analyze sales data using gradient boosting to predict trends and generate restocking recommendations.
-  - **Implementation**:
-    - Implemented on-device Gradient Boosted Decision Tree (GBDT) regression engine in `lib/services/sales_predictor.dart` (100% offline, zero external dependencies, fits in <2ms).
-    - Features extracted: day-of-week cyclic encodings, payday proximity signals (15th / 30th), 7-day velocity momentum, and moving averages.
-    - Integrated with `DashboardScreen` to display forecasted daily projections, growth trend analysis, and prioritized restock recommendations with urgency indicators (Critical, High, Medium).
-    - Verified with comprehensive test suite in `test/sales_predictor_test.dart`.
-
-- [x] **[OMITTED] Offline-First Cloud Synchronization Engine**
-  - **Decision**: Excluded per direct user requirement.
-  - **Rationale**: TindaTrack is architected as a 100% offline-first local SQLite system tailored for Philippine sari-sari stores. Retaining purely local storage guarantees zero cloud subscription costs, privacy, instant sub-millisecond query responses, and reliable operation without mobile data or internet access. Full database backup, migration snapshots, and file sharing are already provided locally via SQLite backup export (`tindatrack_backup.db`).
+### 3. Database Seed Payday Logic Correction (FIX-03)
+- **Component**: `DatabaseHelper.seedDatabase`
+- **Priority**: **P2 (Medium)**
+- **Issue**:
+  Line 394 in `database_helper.dart` contains:
+  ```dart
+  // Payday boost on 15th and last day of month
+  final isPayday = date.day == 15 || date.day == date.month;
+  ```
+  Instead of checking whether `date.day` is the end of the month, it checks if the **day equals the month number** (e.g. March 3, July 7, October 10).
+- **Proposed Solution**:
+  Align with `SalesPredictor`'s validated calendar heuristic:
+  ```dart
+  final lastDayOfMonth = DateTime(date.year, date.month + 1, 0).day;
+  final isPayday = date.day == 15 || date.day >= (lastDayOfMonth - 1);
+  ```
+- **Verification Plan**:
+  Run seed generation test in `test/daos_test.dart` ensuring sales spikes correlate to actual 15th and end-of-month paydays.
 
 ---
 
-## 🛒 Phase 4: Sari-Sari Store Specializations & Future Features (P3)
-
-- [x] **Cost Price & Gross Profit Tracking** *(Implemented in v2.0)*
-- [x] **"Utang" / Customer Credit Ledger (*Palista*)** *(Implemented in v2.0)*
-- [x] **Quick Custom Item Entry (Unbarcoded Loose Sales)** *(Implemented in v2.0)*
-- [x] **Camera Torch / Flashlight Toggle** *(Implemented in v2.0)*
-- [x] **Perishable Goods Expiration Date Tracking** *(Implemented in v2.0)*
-- [x] **One-Tap Peso Quick Cash Tender Keypad** *(Implemented in v2.0)*
-- [x] **Full Local SQLite Database Backup & Sharing** *(Implemented in v2.0)*
-
-- [x] **Multi-Unit / *Tingi* Packaging Breakdown**
-  - Support buying wholesale and selling retail (e.g., 1 Box of 10 sachets $\rightarrow$ 10 single sachets).
-  - Added `parent_item_id` and `pieces_per_unit` fields to `items` table and models.
-  - Implemented atomic `DatabaseHelper.unpackTingiBox` transaction that decrements wholesale box count, increments retail units count, and records two matching audit log entries.
-  - Added Tingi configuration in `AddItemScreen` and `EditItemScreen`, Tingi badge in `InventoryScreen`, and one-tap "Unpack Box" dialog with real-time conversion preview.
-
-- [x] **Discounts & Promotions Engine**
-  - Cart-level and item-level discounts (percentage or fixed Peso deduction).
-  - Added dedicated Senior Citizen / PWD standard 20% statutory discount deduction compliant with Philippine retail standards (RA 9994 / RA 10754).
-  - Added quick discount toggle chips (`None`, `Senior / PWD 20%`, `10% Off`, `Custom ₱`) in `_CheckoutSheet` and automatic proportional discount allocation across sale line items during checkout.
-
-- [x] **Stock Movements Audit Trail Logs**
-  - Created full `StockMovementsScreen` with real-time search, category filter chips (`All`, `Restocks (+)`, `Sales (-)`, `Tingi Unpack`, `Void Restores`), item details, timestamps, and reason logs.
-  - Accessible directly from `SettingsScreen` and the `InventoryScreen` app bar.
-
-- [x] **Bluetooth ESC/POS Thermal Receipt Printing & Sharing**
-  - Implemented `ReceiptPrinterService` for standard 58mm / 80mm mini POS thermal printers via binary ESC/POS command generation (text centering, font scaling, line feeds, and partial paper cut commands).
-  - Added formatted plain-text receipts with store header, item breakdown, subtotal, discounts, cash tendered, and change.
-  - Added post-checkout `_ReceiptDialog` offering one-tap digital receipt sharing (via Android share sheet), clipboard copy, and ESC/POS thermal command generation.
+### 4. Cash Tender Denomination Keypad Logic (FIX-04)
+- **Component**: `CheckoutSheet`
+- **Priority**: **P2 (Medium)**
+- **Issue**:
+  Line 340 in `checkout_sheet.dart` filters quick cash buttons using:
+  ```dart
+  for (final d in _denominations)
+    if (d >= total * 0.9)
+      DenomButton(label: '₱${d.toStringAsFixed(0)}', onTap: () => _setCash(d)),
+  ```
+  Because of `total * 0.9`, buttons for amounts **less than the total** appear. For example, for a bill of ₱105, `105 * 0.9 = 94.5`, so the `₱100` button is rendered. When tapped, it replaces the cash amount with ₱100, which is insufficient, disabling the confirm button and displaying negative change (`-₱5.00`).
+- **Alternatives & Proposed Solutions**:
+  - **Option A (Strict Covering Denominations — Recommended)**:
+    Change the condition to `if (d >= total)`. Only buttons that fully cover or equal the total bill appear (e.g., for ₱105, show "Exact (₱105)", "₱200", "₱500", "₱1,000").
+  - **Option B (Additive Tapping Mode)**:
+    Allow cashier to tap denominations incrementally (e.g. tap ₱100, then tap ₱50 $\rightarrow$ ₱150).
+- **Verification Plan**:
+  Widget test in `test/phase4_features_test.dart` verifying that for any cart total, only buttons $\ge$ total are displayed, or additive accumulation is supported.
 
 ---
 
-## 🏛️ Phase 5: Architecture, Separation of Concerns & Code Modularization (Tech Debt)
-
-- [x] **Screen & Business Logic Decoupling (MVVM / Controller Pattern)**
-  - **Issue**: Several major screen and widget files had grown beyond 500–1,300+ lines (`scanner_screen.dart` [1,379L], `customers_screen.dart` [558L], `inventory_screen.dart` [716L]), mixing UI rendering, form validation, business calculations, and direct database queries in single files.
-  - **Implementation**:
-    - Extracted cashier components into dedicated, modular widgets:
-      - `lib/widgets/sheets/checkout_sheet.dart` (`CheckoutSheet`, `DenomButton`)
-      - `lib/widgets/sheets/quick_item_sheet.dart` (`QuickItemSheet`)
-      - `lib/widgets/sheets/customer_picker_sheet.dart` (`CustomerPickerSheet`, `CustomerList`)
-      - `lib/widgets/dialogs/receipt_dialog.dart` (`ReceiptDialog`)
-      - `lib/widgets/pos/receipt_panel.dart` (`ReceiptPanel`)
-      - `lib/widgets/scanner/viewfinder_corners.dart` (`ViewfinderCorners`)
-      - `lib/models/checkout_result.dart` (`CheckoutResult`)
-    - Reduced `ScannerScreen` from 1,379 lines down to 264 lines.
-    - Extracted inventory dialogs into `lib/widgets/dialogs/restock_dialog.dart` (`RestockDialog`) and `lib/widgets/dialogs/unpack_tingi_dialog.dart` (`UnpackTingiDialog`), reducing `InventoryScreen` to 539 lines.
-    - Extracted customer ledger into `lib/screens/customer_ledger_screen.dart` (`CustomerLedgerScreen`) and dialogs into `lib/widgets/dialogs/customer_form_dialog.dart` (`CustomerFormDialog`) and `lib/widgets/dialogs/debt_payment_dialog.dart` (`DebtPaymentDialog`), reducing `CustomersScreen` to 238 lines.
-
-- [x] **Consolidate Duplicated Logic & Shared Formatting Utilities**
-  - **Issue**: Redundant formatting and validation helpers were duplicated across screens.
-  - **Implementation**:
-    - Created `lib/utils/formatters.dart` (`AppFormatters.peso`, `compactPeso`, `count`, `decimal`, `date`, `isoDate`, `dateTime`, `isoDateTime`, `timeAgo`, `isoTimeAgo`).
-    - Created `lib/utils/validators.dart` (`AppValidators.required`, `positiveNumber`, `nonNegativeNumber`, `positiveInteger`, `nonNegativeInteger`, `barcode`, `phone`).
-    - Integrated throughout extracted sheets, dialogs, and screens.
-
-- [x] **Database DAO (Data Access Object) Decomposition**
-  - **Issue**: `DatabaseHelper` acted as a 1,142-line monolith mixing connection management, migrations, seeding, items CRUD, sales queries, customer ledgers, debt history, and stock movement logs.
-  - **Implementation**:
-    - Split queries into four focused domain DAOs under `lib/db/daos/`:
-      - `ItemDao`: items catalog, paged search, barcode lookup, category queries, stock alerts, expiration dates.
-      - `SalesDao`: atomic checkout, receipt grouping, soft-void, CSV exports, revenue, gross profit, sales velocity, predictive historical data.
-      - `CustomerDao`: customer accounts, debt transactions (*palista*), transaction audit logs.
-      - `StockMovementDao`: restock logs, Tingi box unpacking transactions, audit trails.
-    - `DatabaseHelper` now coordinates database creation, schema migrations, and exposes typed DAO instances (`itemDao`, `salesDao`, `customerDao`, `stockMovementDao`) while preserving 100% backward-compatible delegation for existing repositories and tests.
-    - Added dedicated DAO direct unit test suite in `test/daos_test.dart`.
-
-- [x] **Edge-Case Regression Test Suite & Unaccounted Scenario Testing (`TST-01`)**
-  - **Objective**: As screens and databases are modularized, new bugs, unhandled edge cases, and unexpected runtime states are actively prevented with automated regression tests.
-  - **Implementation**:
-    - Created `test/edge_cases_test.dart` covering 13 critical boundary conditions:
-      - Financial math & discount boundaries: fixed discount exceeding subtotal clamped to `₱0.00`, 0-value cart discounts, percentage bounds [0, 100].
-      - Odd-centavo remainder preservation: exact 3-way split of odd amounts (`₱10.00` split 3-ways $\rightarrow$ `₱3.34`, `₱3.33`, `₱3.33` totaling exactly `₱10.00`).
-      - Customer credit overpayment: paying more than outstanding debt preserves account balance safely.
-      - Edge formatters: null safety, negative amounts, extreme numeric bounds.
-      - Validators: whitespace-only, boundary numbers, negative values, barcode lengths.
-    - All 86 automated tests pass with zero failures (`flutter test`).
+### 5. Inventory CSV Export Category Resolution (FIX-05)
+- **Component**: `ExportService.buildInventoryCsv`
+- **Priority**: **P2 (Medium)**
+- **Issue**:
+  Under the `"Category"` column header in `tindatrack_inventory.csv`, line 35 outputs `item.categoryId` (`cat_drinks`, `cat_snacks`) instead of the human-readable display name (`Beverages`, `Snacks`).
+- **Proposed Solution**:
+  Accept category mapping `Map<String, String>` or fetch categories from `ItemDao` in `ExportService.buildInventoryCsv`, mapping `item.categoryId` to its display name with fallback to the raw ID.
+- **Verification Plan**:
+  Unit test in `test/csv_test.dart` asserting that exported inventory rows contain display names (`Beverages`) rather than IDs (`cat_drinks`).
 
 ---
 
-## 🛠️ Phase 6: Developer Tooling, Version Control & DevOps
+## 🎨 Phase 8: Complete UI Semantic Token Modernization (Light & Dark Mode Neutrality)
 
-- [x] **Git Repository Initialization & Clean `.gitignore` Setup (`DEV-01`)**
-  - **Objective**: Establish version control for TindaTrack v2 to enable checkpoint commits, history audit, rollbacks, and multi-developer collaboration.
-  - **Status**: Completed (`main` branch initialized, `.gitignore` hardened against local SDK properties, gradle caches, and SQLite databases, initial root commit `bb1c144` created across 74 project files).
-  - (Optional) Configure remote repository origin (GitHub/GitLab) for cloud source backup whenever desired.
+### 1. Neutralize `CheckoutSheet` "TOTAL DUE" Container (THEME-01)
+- **File**: `lib/widgets/sheets/checkout_sheet.dart` (lines 198–240)
+- **Issue**: Hardcoded `Colors.teal.shade50`, `Colors.teal.shade700`, `Colors.green.shade100`, and `Colors.green.shade900` produce a bright pastel mint container on top of dark modal sheet backgrounds in Dark Mode.
+- **Solution**:
+  - Background: `Theme.of(context).colorScheme.primaryContainer`
+  - Subtitle & Header: `Theme.of(context).colorScheme.onPrimaryContainer`
+  - Amount Text: `Theme.of(context).colorScheme.primary`
+  - Savings Badge: `Theme.of(context).colorScheme.tertiaryContainer` with text in `Theme.of(context).colorScheme.onTertiaryContainer`.
+
+---
+
+### 2. Neutralize `SalesHistoryScreen` Quantity Badges (THEME-02)
+- **File**: `lib/screens/sales_history_screen.dart` (lines 206–215)
+- **Issue**: Quantity indicator pill uses hardcoded `Colors.teal.shade50` background and `Colors.teal.shade800` text, displaying as a bright pastel pill inside dark expansion tiles.
+- **Solution**:
+  - Background: `Theme.of(context).colorScheme.secondaryContainer`
+  - Text: `Theme.of(context).colorScheme.onSecondaryContainer`
+
+---
+
+### 3. Modernize `ReceiptDialog` Monospace Preview Box (THEME-03)
+- **File**: `lib/widgets/dialogs/receipt_dialog.dart` (lines 45–55)
+- **Issue**: Monospace receipt container uses hardcoded light paper styling (`Colors.grey.shade100`, `Colors.grey.shade300`, `Colors.black87`), clashing inside dark dialog surfaces.
+- **Solution**:
+  - Container Background: `Theme.of(context).colorScheme.surfaceContainerHighest`
+  - Border: `Border.all(color: Theme.of(context).colorScheme.outlineVariant)`
+  - Text: `Theme.of(context).colorScheme.onSurface`
+
+---
+
+### 4. Standardize `StatTile` and `StatCard` Text Tokens (THEME-04)
+- **Files**: `lib/widgets/stat_tile.dart` (lines 35, 57), `lib/widgets/stat_card.dart` (line 43)
+- **Issue**: Subtitle and label styles use hardcoded `Colors.grey.shade700` and `Colors.grey.shade600`. On dark card surfaces (`#1E222B`), contrast is poor and fails accessibility guidelines.
+- **Solution**:
+  - Replace hardcoded greys with `Theme.of(context).colorScheme.onSurfaceVariant`.
+
+---
+
+### 5. Standardize `QuickItemSheet` Subtitle Token (THEME-05)
+- **File**: `lib/widgets/sheets/quick_item_sheet.dart` (line 50)
+- **Issue**: Subtitle hint uses hardcoded `Colors.grey.shade600`.
+- **Solution**:
+  - Replace with `Theme.of(context).colorScheme.onSurfaceVariant`.
+
+---
+
+## 🔧 Maintenance & Upstream Tooling
+
+### AGP 9.1+ Built-in Kotlin Migration & Gradle 10 Forward Compatibility (BLD-02)
+- **Priority**: **P3 (Deferred / Monitoring)**
+- **Issue**: Gradle logs deprecation warning: `The option setting 'android.builtInKotlin=false' is deprecated...`.
+- **Status**: Non-breaking (builds succeed with exit code 0). Upstream plugins (`mobile_scanner`, `camera`, `sqflite`) are actively migrating to Kotlin DSL and Built-in Kotlin. Monitor plugin updates and toggle `android.builtInKotlin=true` once all transitive dependencies declare compatibility.
+
+---
+
+## 📜 Completed Foundation Archive (Phases 0–6)
+
+All items from the v2.0 baseline have been fully implemented, verified, and backed by automated regression tests:
+
+- [x] **Phase 0: Critical Bug Fixes & Safe Upgrades**
+  - PRT-01: Non-breaking upgrade protocol & pre-migration SQLite snapshot (`tindatrack_pre_migration.db`).
+  - BUG-01: SQLite migration adding `cost_total` column to `sales` table with self-healing integrity check.
+  - BUG-02: Fixed record tuple compilation signature in `test/repositories_test.dart`.
+  - BLD-01: Upgraded `mobile_scanner: ^7.4.2` to eliminate KGP build deprecation warnings.
+- [x] **Phase 1: Performance & Camera Optimizations**
+  - PERF-01: Restricted barcode scanner formats to retail 1D, added tap-to-focus and zero teardown overhead.
+  - PERF-02: 720p medium camera preset, ML Kit pipeline decoupling, NMS IoU > 0.35 containment filtering.
+  - PERF-03: Paginated catalog queries (`LIMIT / OFFSET`, 50 items/page).
+- [x] **Phase 2: UI / UX Overhaul & Theme Persistence**
+  - UI-01 & UI-02: Modernized dark theme palette (`#18181B` AppBar, `#121212` Scaffold, `#1E222B` Cards).
+  - UI-03: ThemeMode setting (System / Light / Dark) persisted in SQLite `app_settings` table.
+- [x] **Phase 3: Functional Requirements Alignment**
+  - REQ-01: Camera restock scan mode (`AiPhotoScanMode.restock`) and `RestockScanScreen`.
+  - REQ-02: On-device Gradient Boosted Decision Tree (GBDT) regression engine in pure Dart (<2ms).
+  - REQ-03: Retained 100% offline-first architecture with local SQLite backup sharing.
+- [x] **Phase 4: Sari-Sari Store Specializations**
+  - BIZ-01: Wholesale-to-retail *Tingi* unpack breakdown (`UnpackTingiDialog`, dual stock audit entries).
+  - BIZ-02: Senior Citizen / PWD 20% statutory discount engine and proportional centavo allocation.
+  - BIZ-03: Bluetooth ESC/POS 58mm/80mm binary thermal receipt generation & Android share sheet integration.
+  - BIZ-04: Full stock movements audit trail (`StockMovementsScreen`).
+- [x] **Phase 5: Architecture & Modularization**
+  - Extracted sheets and dialogs (`CheckoutSheet`, `QuickItemSheet`, `CustomerPickerSheet`, `ReceiptDialog`).
+  - Split monolith into 4 domain DAOs (`ItemDao`, `SalesDao`, `CustomerDao`, `StockMovementDao`).
+  - Shared formatters and validators (`AppFormatters`, `AppValidators`).
+  - 86/86 automated unit and regression tests passing (`flutter test`).
+- [x] **Phase 6: Developer Tooling & DevOps**
+  - Git repository initialized on `main` branch with clean `.gitignore`.

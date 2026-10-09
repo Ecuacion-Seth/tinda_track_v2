@@ -138,6 +138,7 @@ void main() {
         CREATE TABLE sales (
           id TEXT PRIMARY KEY,
           item_id TEXT,
+          quick_label TEXT,
           quantity_sold INTEGER NOT NULL,
           total_price REAL NOT NULL,
           cost_total REAL DEFAULT 0.0,
