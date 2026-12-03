@@ -117,30 +117,37 @@ class InventoryProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> restock(
+  /// Adds stock to any item (loaded in the current page or not) and logs the
+  /// movement, both in one DB transaction. Returns the new quantity, or null
+  /// on failure (see [error]).
+  Future<int?> restock(
     String itemId,
     int addedQty, {
     String reason = 'Restock',
     double? costPerUnit,
     String? supplierName,
   }) async {
-    final index = _items.indexWhere((i) => i.id == itemId);
-    if (index == -1 || addedQty <= 0) return;
-
-    final updated = _items[index].copyWith(
-      quantity: _items[index].quantity + addedQty,
-      updatedAt: DateTime.now().toIso8601String(),
-    );
-    await updateItem(updated);
+    if (addedQty <= 0) return null;
     try {
-      await _repository.recordStockMovement(
+      final newQty = await _repository.restockItem(
         itemId: itemId,
-        qtyChange: addedQty,
-        costPerUnit: costPerUnit ?? updated.costPrice,
+        addedQty: addedQty,
+        costPerUnit: costPerUnit,
         supplierName: supplierName,
         reason: reason,
       );
-    } catch (_) {}
+      // Patch the cached row in place so the list keeps its scroll position.
+      final fresh = await _repository.getItemById(itemId);
+      final index = _items.indexWhere((i) => i.id == itemId);
+      if (fresh != null && index != -1) _items[index] = fresh;
+      _error = null;
+      notifyListeners();
+      return newQty;
+    } catch (e) {
+      _error = e.toString();
+      notifyListeners();
+      return null;
+    }
   }
 
   Future<bool> deleteItem(String itemId) async {

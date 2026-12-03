@@ -172,7 +172,9 @@ class CartProvider extends ChangeNotifier {
   }
 
   /// Atomically decrements stock and records the sale. On success clears cart.
-  Future<bool> checkout() async {
+  /// Pass [utangCustomerId] to charge the total to that customer's utang in
+  /// the same database transaction as the sale.
+  Future<bool> checkout({String? utangCustomerId, String? utangNote}) async {
     if (_lines.isEmpty) return false;
     _status = CheckoutStatus.processing;
     _lastError = null;
@@ -192,6 +194,8 @@ class CartProvider extends ChangeNotifier {
             )
             .toList(),
         totalDiscount: _discountAmount,
+        debtCustomerId: utangCustomerId,
+        debtNote: utangNote,
       );
       _status = CheckoutStatus.success;
       _lastTransactionId = transactionId;

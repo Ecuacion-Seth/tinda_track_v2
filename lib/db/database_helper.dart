@@ -491,9 +491,15 @@ class DatabaseHelper {
   // ------------------------------------------------------------------
 
   Future<String> processCheckout(
-    List<({Map<String, dynamic> itemMap, Map<String, dynamic> saleMap})> ops,
-  ) =>
-      salesDao.processCheckout(ops);
+    List<({Map<String, dynamic> itemMap, Map<String, dynamic> saleMap})> ops, {
+    String? debtCustomerId,
+    String? debtNote,
+  }) =>
+      salesDao.processCheckout(
+        ops,
+        debtCustomerId: debtCustomerId,
+        debtNote: debtNote,
+      );
 
   Future<List<Map<String, dynamic>>> getTransactions({int limit = 100}) =>
       salesDao.getTransactions(limit: limit);
@@ -601,6 +607,21 @@ class DatabaseHelper {
       stockMovementDao.recordStockMovement(
         itemId: itemId,
         qtyChange: qtyChange,
+        costPerUnit: costPerUnit,
+        supplierName: supplierName,
+        reason: reason,
+      );
+
+  Future<int> restockItem({
+    required String itemId,
+    required int addedQty,
+    double? costPerUnit,
+    String? supplierName,
+    String reason = 'Restock',
+  }) =>
+      stockMovementDao.restockItem(
+        itemId: itemId,
+        addedQty: addedQty,
         costPerUnit: costPerUnit,
         supplierName: supplierName,
         reason: reason,

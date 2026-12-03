@@ -465,14 +465,20 @@ class _ItemTile extends StatelessWidget {
 
     if (added == null || !context.mounted) return;
 
-    await inventory.restock(item.id, added);
+    final newQty = await inventory.restock(item.id, added);
 
     if (!context.mounted) return;
     messenger.showSnackBar(
-      SnackBar(
-        content: Text('Added $added to ${item.name}'),
-        behavior: SnackBarBehavior.floating,
-      ),
+      newQty != null
+          ? SnackBar(
+              content: Text('Added $added to ${item.name} • Stock: $newQty'),
+              behavior: SnackBarBehavior.floating,
+            )
+          : SnackBar(
+              content: Text('Could not restock ${item.name}. Try again.'),
+              backgroundColor: Colors.red.shade400,
+              behavior: SnackBarBehavior.floating,
+            ),
     );
   }
 

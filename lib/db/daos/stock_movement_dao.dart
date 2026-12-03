@@ -46,6 +46,52 @@ class StockMovementDao {
         reason: reason,
       );
 
+  /// Atomically adds [addedQty] to an item's live stock and logs the movement.
+  /// Uses `quantity = quantity + ?` so concurrent sales are never overwritten.
+  /// [costPerUnit] defaults to the item's current cost price. Returns the new
+  /// quantity; throws [StateError] if the item does not exist.
+  Future<int> restockItem({
+    required String itemId,
+    required int addedQty,
+    double? costPerUnit,
+    String? supplierName,
+    String reason = 'Restock',
+  }) async {
+    if (addedQty <= 0) {
+      throw ArgumentError.value(addedQty, 'addedQty', 'must be positive');
+    }
+    final db = await _db;
+    final now = DateTime.now().toIso8601String();
+    return db.transaction((txn) async {
+      final updated = await txn.rawUpdate(
+        'UPDATE items SET quantity = quantity + ?, updated_at = ? WHERE id = ?',
+        [addedQty, now, itemId],
+      );
+      if (updated == 0) {
+        throw StateError('Item $itemId not found');
+      }
+      final row = (await txn.query(
+        'items',
+        columns: ['quantity', 'cost_price'],
+        where: 'id = ?',
+        whereArgs: [itemId],
+        limit: 1,
+      ))
+          .first;
+      await txn.insert('stock_movements', {
+        'id': _newId(),
+        'item_id': itemId,
+        'qty_change': addedQty,
+        'cost_per_unit':
+            costPerUnit ?? (row['cost_price'] as num?)?.toDouble() ?? 0.0,
+        'supplier_name': supplierName,
+        'date': now,
+        'reason': reason,
+      });
+      return (row['quantity'] as num).toInt();
+    });
+  }
+
   /// Retrieves stock movement logs, optionally filtered by itemId.
   Future<List<Map<String, dynamic>>> getStockMovements({
     String? itemId,

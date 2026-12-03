@@ -239,23 +239,37 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
     }
   }
 
-  void _commitAdd(ResolvedAddition addition) {
+  Future<void> _commitAdd(ResolvedAddition addition) async {
     if (widget.mode == AiPhotoScanMode.restock) {
+      final messenger = ScaffoldMessenger.of(context);
+      int? newQty;
       if (widget.onRestock != null) {
         widget.onRestock!(addition.item, addition.quantity);
+        newQty = addition.item.quantity + addition.quantity;
       } else {
-        context.read<InventoryProvider>().restock(
+        newQty = await context.read<InventoryProvider>().restock(
           addition.item.id,
           addition.quantity,
           reason: 'AI Camera Restock',
         );
       }
 
+      if (newQty == null) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Could not restock ${addition.item.name}. Try again.'),
+            backgroundColor: Colors.red.shade400,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
       HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Restocked ${addition.item.name} (+${addition.quantity}) • Stock: ${addition.item.quantity + addition.quantity}',
+            'Restocked ${addition.item.name} (+${addition.quantity}) • Stock: $newQty',
           ),
           backgroundColor: Colors.green.shade800,
           duration: const Duration(milliseconds: 1400),

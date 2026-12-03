@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 
 import '../../models/checkout_result.dart';
 import '../../providers/cart_provider.dart';
-import '../../repositories/item_repository.dart';
 import '../../services/receipt_printer_service.dart';
 import '../../utils/formatters.dart';
 import 'customer_picker_sheet.dart';
@@ -138,21 +136,16 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
     if (customerId == null || !mounted) return;
 
     setState(() => _isProcessing = true);
-    final success = await cart.checkout();
+    // The sale and the utang charge are recorded in one DB transaction.
+    final success = await cart.checkout(
+      utangCustomerId: customerId,
+      utangNote: 'POS Checkout (Utang)',
+    );
     if (!mounted) return;
 
     if (success) {
       final txId = cart.lastTransactionId ??
           'TX-${DateTime.now().millisecondsSinceEpoch}';
-      // Record the debt against the chosen customer.
-      final repo = context.read<ItemRepository>();
-      await repo.recordDebtTransaction(
-        customerId: customerId,
-        amount: total,
-        type: 'charge',
-        transactionId: txId,
-        note: 'POS Checkout (Utang)',
-      );
       if (mounted) {
         Navigator.of(context).pop(
           CheckoutResult(

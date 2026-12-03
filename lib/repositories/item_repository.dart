@@ -118,6 +118,21 @@ class ItemRepository {
     reason: reason,
   );
 
+  /// Atomically adds stock and logs the movement. Returns the new quantity.
+  Future<int> restockItem({
+    required String itemId,
+    required int addedQty,
+    double? costPerUnit,
+    String? supplierName,
+    String reason = 'Restock',
+  }) => _db.restockItem(
+    itemId: itemId,
+    addedQty: addedQty,
+    costPerUnit: costPerUnit,
+    supplierName: supplierName,
+    reason: reason,
+  );
+
   Future<List<Map<String, dynamic>>> getStockMovements({
     String? itemId,
     int limit = 100,

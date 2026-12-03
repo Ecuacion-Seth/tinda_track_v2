@@ -11,9 +11,13 @@ class SalesRepository {
 
   /// Atomically decrements stock and records sales for each line.
   /// Supports both catalog items (Item != null) and quick ad-hoc entries.
+  /// When [debtCustomerId] is set, the receipt total is charged to that
+  /// customer's utang in the same database transaction.
   Future<String> processCheckout(
     List<({Item? item, String? quickLabel, double unitPrice, double unitCost, int quantitySold})> lines, {
     double totalDiscount = 0.0,
+    String? debtCustomerId,
+    String? debtNote,
   }) async {
     final now = DateTime.now().toIso8601String();
     final grossTotal = lines.fold<double>(
@@ -23,16 +27,11 @@ class SalesRepository {
 
     final ops =
         lines.map((line) {
-          final Map<String, dynamic> itemMap;
-          if (line.item != null) {
-            itemMap = line.item!.copyWith(
-              quantity: line.item!.quantity - line.quantitySold,
-              updatedAt: now,
-            ).toMap();
-          } else {
-            // Ad-hoc quick item — no stock to decrement.
-            itemMap = {};
-          }
+          // Only the id is passed: the DAO decrements stock against the live
+          // row, so the cart's cached Item can't overwrite newer data.
+          // Ad-hoc quick items have no stock to decrement.
+          final Map<String, dynamic> itemMap =
+              line.item != null ? {'id': line.item!.id} : {};
           final lineGross = line.unitPrice * line.quantitySold;
           final lineDiscount = (grossTotal > 0 && totalDiscount > 0)
               ? (lineGross / grossTotal) * totalDiscount
@@ -53,7 +52,11 @@ class SalesRepository {
             },
           );
         }).toList();
-    return _db.processCheckout(ops);
+    return _db.processCheckout(
+      ops,
+      debtCustomerId: debtCustomerId,
+      debtNote: debtNote,
+    );
   }
 
   Future<DashboardStats> getDashboardStats() async {

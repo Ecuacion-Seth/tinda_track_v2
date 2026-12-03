@@ -15,21 +15,37 @@ class SalesDao {
   /// Atomically decrements stock and records sales for each line. All rows
   /// of one checkout share a single transaction_id so they can be shown and
   /// voided as one receipt.
+  ///
+  /// Stock is decremented relative to the current row (`quantity - sold`),
+  /// never written as an absolute value, so restocks or edits made after the
+  /// item entered the cart are preserved. Only `itemMap['id']` is used.
+  ///
+  /// When [debtCustomerId] is given, the receipt's net total is charged to
+  /// that customer's utang ledger inside the same database transaction.
   Future<String> processCheckout(
-    List<({Map<String, dynamic> itemMap, Map<String, dynamic> saleMap})> ops,
-  ) async {
+    List<({Map<String, dynamic> itemMap, Map<String, dynamic> saleMap})> ops, {
+    String? debtCustomerId,
+    String? debtNote,
+  }) async {
     final db = await _db;
     final transactionId = _newId();
     await db.transaction((txn) async {
+      var receiptTotal = 0.0;
       for (final op in ops) {
         op.saleMap['transaction_id'] = transactionId;
+        receiptTotal += (op.saleMap['total_price'] as num?)?.toDouble() ?? 0.0;
         if (op.itemMap.isNotEmpty) {
-          // Catalog item — decrement stock.
-          final count = await txn.update(
-            'items',
-            op.itemMap,
-            where: 'id = ? AND quantity >= ?',
-            whereArgs: [op.itemMap['id'], op.saleMap['quantity_sold']],
+          // Catalog item — decrement stock relative to the live row.
+          final qtySold = (op.saleMap['quantity_sold'] as num?)?.toInt() ?? 0;
+          final count = await txn.rawUpdate(
+            'UPDATE items SET quantity = quantity - ?, updated_at = ? '
+            'WHERE id = ? AND quantity >= ?',
+            [
+              qtySold,
+              op.saleMap['sold_at'] ?? DateTime.now().toIso8601String(),
+              op.itemMap['id'],
+              qtySold,
+            ],
           );
           if (count == 0) {
             throw StateError(
@@ -55,6 +71,25 @@ class SalesDao {
             });
           }
         }
+      }
+
+      if (debtCustomerId != null) {
+        final updated = await txn.rawUpdate(
+          'UPDATE customers SET total_debt = total_debt + ? WHERE id = ?',
+          [receiptTotal, debtCustomerId],
+        );
+        if (updated == 0) {
+          throw StateError('Customer $debtCustomerId not found');
+        }
+        await txn.insert('debt_logs', {
+          'id': _newId(),
+          'customer_id': debtCustomerId,
+          'transaction_id': transactionId,
+          'amount': receiptTotal,
+          'type': 'charge',
+          'date': DateTime.now().toIso8601String(),
+          'note': debtNote,
+        });
       }
     });
     return transactionId;
@@ -95,7 +130,8 @@ class SalesDao {
     );
   }
 
-  /// Soft-voids a receipt: flags its lines, restores item stock.
+  /// Soft-voids a receipt: flags its lines, restores item stock, and reverses
+  /// any utang charged for it.
   /// Returns the number of sale lines affected (0 if unknown id).
   Future<int> voidTransaction(String transactionId) async {
     final db = await _db;
@@ -130,6 +166,33 @@ class SalesDao {
           'date': DateTime.now().toIso8601String(),
           'reason': 'Sale Void Restore',
         });
+      }
+
+      // Reverse any utang charged for this receipt. Logged as a 'payment'
+      // entry so the ledger shows it as a credit and the history stays intact.
+      final charges = await txn.query(
+        'debt_logs',
+        columns: ['customer_id', 'amount'],
+        where: "transaction_id = ? AND type = 'charge'",
+        whereArgs: [transactionId],
+      );
+      for (final charge in charges) {
+        final customerId = charge['customer_id'] as String;
+        final amount = (charge['amount'] as num?)?.toDouble() ?? 0.0;
+        if (amount <= 0) continue;
+        await txn.insert('debt_logs', {
+          'id': _newId(),
+          'customer_id': customerId,
+          'transaction_id': transactionId,
+          'amount': amount,
+          'type': 'payment',
+          'date': DateTime.now().toIso8601String(),
+          'note': 'Sale voided (utang reversed)',
+        });
+        await txn.execute(
+          'UPDATE customers SET total_debt = MAX(0, total_debt - ?) WHERE id = ?',
+          [amount, customerId],
+        );
       }
 
       final count = await txn.update(
