@@ -6,7 +6,7 @@ This document serves as the master backlog, defect tracker, and engineering road
 
 ## 📊 Status Matrix & Issue Tracker
 
-### 🚨 Active Backlog (Phases 7 & 8)
+### ✅ Phases 7 & 8
 
 | ID | Phase | Component | Priority | Status | Description |
 | :--- | :--- | :--- | :--- | :---: | :--- |
@@ -21,6 +21,28 @@ This document serves as the master backlog, defect tracker, and engineering road
 | **THEME-04**| Phase 8 | UI / Theming | **P1 (High)** | 🟢 Done | Standardize `StatTile` and `StatCard` labels to `onSurfaceVariant` |
 | **THEME-05**| Phase 8 | UI / Theming | **P2 (Medium)** | 🟢 Done | Replace hardcoded grey subtitle in `QuickItemSheet` |
 | **BLD-02** | Maintenance | Gradle / AGP | **P3 (Deferred)**| ⚪ Tracking | AGP 9.1+ Built-in Kotlin migration & Gradle 10 forward compatibility |
+
+### 🛠️ Phase 9: Stock / Utang Integrity & AI Scanner Tuning
+
+| ID | Phase | Component | Priority | Status | Description |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **FIX-06** | Phase 9 | Database / POS | **P0 (Blocker)** | 🟢 Done | Checkout decrements stock in SQL instead of writing the cart's stale item snapshot |
+| **FIX-07** | Phase 9 | Inventory | **P0 (Blocker)** | 🟢 Done | Atomic, DB-keyed restock (works beyond the first page; surfaces failures) |
+| **FIX-08** | Phase 9 | POS / Utang | **P0 (Blocker)** | 🟢 Done | Utang charge recorded in the same DB transaction as the sale |
+| **FIX-09** | Phase 9 | Sales / Utang | **P0 (Blocker)** | 🟢 Done | Voiding an utang sale reverses the customer's debt (once) |
+| **SCAN-01** | Phase 9 | AI Scanner | **P1 (High)** | 🟢 Done | Match OCR keywords against the full catalog, not the first 50 loaded items |
+| **SCAN-02** | Phase 9 | AI Scanner | **P2 (Medium)** | 🟢 Done | Remove ML Kit image-labeling fallback and package (never matched product names) |
+| **SCAN-03** | Phase 9 | AI Scanner | **P2 (Medium)** | 🟢 Done | Capture at `ResolutionPreset.high` (720p) for legible sachet print |
+| **SCAN-04** | Phase 9 | AI Scanner | **P3 (Low)** | 🟢 Done | Remove unused stream-mode object detector |
+| **FIX-10** | Phase 9 | Database | **P1 (High)** | 🔴 Open | Enable `PRAGMA foreign_keys`; customer delete orphans `debt_logs`, allows unpaid balances |
+| **FIX-11** | Phase 9 | Database | **P1 (High)** | 🔴 Open | Pre-migration snapshot is overwritten on every launch |
+| **FIX-12** | Phase 9 | Database | **P1 (High)** | 🔴 Open | Add missing v5 columns to `_upgradeDB`; stop swallowing errors in `verifySchemaIntegrity` |
+| **FIX-13** | Phase 9 | Dashboard / Inventory | **P1 (High)** | 🔴 Open | Dashboard counts and inventory search only cover the first 50 loaded items |
+| **FIX-14** | Phase 9 | Settings / Backup | **P1 (High)** | 🔴 Open | `.db` backup copied without WAL checkpoint may miss recent sales; no restore flow |
+| **FIX-15** | Phase 9 | Reports | **P3 (Low)** | 🔴 Open | Monthly "transactions" counts sale lines, not receipts |
+| **ML-01** | Phase 9 | AI Scanner | **P2 (Medium)** | 🔴 Open | Upgrade `google_mlkit_*` 0.17 → 1.x and remove exact version pins (needs device testing) |
+| **ML-02** | Phase 9 | Build / Size | **P3 (Low)** | 🔴 Open | Use unbundled (Play services) barcode model for `mobile_scanner`; ship split-ABI APKs / app bundle |
+| **ML-03** | Phase 9 | AI Scanner | **P3 (Low)** | ⚪ Known limit | ML Kit base object detector reports ≤ 5 objects, so photo counts cap at 5 |
 
 ---
 
@@ -40,6 +62,15 @@ Phase 8: Complete UI Semantic Token Modernization (Light & Dark Mode Neutrality)
   ├── [x] THEME-03: ReceiptDialog theme-adaptive monospace paper container
   ├── [x] THEME-04: StatTile & StatCard secondary text onSurfaceVariant tokens
   └── [x] THEME-05: QuickItemSheet subtitle onSurfaceVariant token
+
+Phase 9: Stock / Utang Integrity & AI Scanner Tuning — [IN PROGRESS]
+  ├── [x] FIX-06: Relative stock decrement at checkout (no stale snapshot writes)
+  ├── [x] FIX-07: Atomic DB-keyed restock + movement log
+  ├── [x] FIX-08: Utang charge inside the checkout transaction
+  ├── [x] FIX-09: Debt reversal on void
+  ├── [x] SCAN-01..04: Full-catalog OCR matching, drop image labeling, 720p capture, dead code
+  ├── [ ] FIX-10..15: Foreign keys, snapshot, migrations, paged counts, WAL backup, report count
+  └── [ ] ML-01..02: ML Kit 1.x upgrade, APK size reduction
 
 Maintenance & Upstream Tooling
   └── [ ] BLD-02: Android Gradle Plugin 10 & Kotlin DSL forward compatibility tracking
@@ -220,6 +251,34 @@ Maintenance & Upstream Tooling
 
 ---
 
+## 🛠️ Phase 9: Stock / Utang Integrity & AI Scanner Tuning
+
+### Completed
+
+- **FIX-06 — Stale checkout writes** (`lib/db/daos/sales_dao.dart`, `lib/repositories/sales_repository.dart`): checkout used to write back the whole `Item` cached in the cart (`quantity = cached − sold`), so a restock or price edit made while the item sat in the cart was silently reverted. Stock is now decremented with `UPDATE items SET quantity = quantity - ? … WHERE quantity >= ?`, and only the item id is passed down.
+- **FIX-07 — Restock** (`StockMovementDao.restockItem`, `InventoryProvider.restock`): restock looked up the item in the paged in-memory list and silently did nothing for items outside the first 50. It also wrote an absolute quantity and logged the movement separately, swallowing errors. Restock now adds relative to the live row and logs the movement in one transaction. It returns the new quantity (or `null` with `error` set), and the Inventory dialog and AI restock show the real result.
+- **FIX-08 — Atomic utang checkout** (`CartProvider.checkout(utangCustomerId:)`): the debt charge used to be written after the sale had committed, with no error handling. It is now recorded inside the checkout transaction for the post-discount total, and an unknown customer rolls back the whole sale.
+- **FIX-09 — Void reverses utang** (`SalesDao.voidTransaction`): voiding now adds a `payment` ledger entry ("Sale voided (utang reversed)") and lowers `customers.total_debt` for any charge tied to the receipt. Repeat voids are no-ops.
+- **SCAN-01..04 — AI photo scanner** (`lib/widgets/ai_photo_scanner.dart`, `lib/services/object_detection_service.dart`):
+  - OCR keywords are matched against `ItemRepository.getAllItems()`, which is loaded in parallel with capture.
+  - The image-labeling tier and the `google_mlkit_image_labeling` dependency are removed: its ~400 generic labels never matched product names.
+  - Capture uses `ResolutionPreset.high` (720p). `medium` is only 480p on Android, which is too low for small sachet print.
+  - The unused stream detector is removed.
+- **Tests:** `test/data_integrity_test.dart` adds 10 regression tests covering these cases. **98/98 tests pass.**
+
+### Open
+
+- **FIX-10:** Open the DB with `onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON')`, delete a customer's `debt_logs` with them (or block deletion while `total_debt > 0`), and decide how deleted items should affect history.
+- **FIX-11:** Only snapshot `tindatrack_pre_migration.db` when the on-disk `user_version` is below the target schema version.
+- **FIX-12:** Add `discount_amount`, `parent_item_id` and `pieces_per_unit` ALTERs to the version-gated migrations, and let `verifySchemaIntegrity` failures surface.
+- **FIX-13:** Use `DashboardStats.totalItems` / `lowStockCount` (SQL) on the dashboard, and search the database via `getItemsPaged(query:)` instead of `InventoryProvider.search`.
+- **FIX-14:** Run `PRAGMA wal_checkpoint(TRUNCATE)` (or `VACUUM INTO`) before sharing the backup, and add a restore flow.
+- **FIX-15:** Use `COUNT(DISTINCT transaction_id)` in `getMonthlySalesSummary`. Seeded demo sales have no `transaction_id`, so they also don't appear in Sales History.
+- **ML-01:** `google_mlkit_object_detection` / `_text_recognition` are on 0.17.x, and 1.0.3 is available. The text-recognition package is pinned to an exact version. Upgrade together and re-test on a device.
+- **ML-02:** Set `dev.steenbakker.mobile_scanner.useUnbundled=true` in `android/gradle.properties` to use the Play services barcode model, and distribute split-ABI APKs or an app bundle.
+
+---
+
 ## 🔧 Maintenance & Upstream Tooling
 
 ### AGP 9.1+ Built-in Kotlin Migration & Gradle 10 Forward Compatibility (BLD-02)
@@ -240,7 +299,7 @@ All items from the v2.0 baseline have been fully implemented, verified, and back
   - BLD-01: Upgraded `mobile_scanner: ^7.4.2` to eliminate KGP build deprecation warnings.
 - [x] **Phase 1: Performance & Camera Optimizations**
   - PERF-01: Restricted barcode scanner formats to retail 1D, added tap-to-focus and zero teardown overhead.
-  - PERF-02: 720p medium camera preset, ML Kit pipeline decoupling, NMS IoU > 0.35 containment filtering.
+  - PERF-02: Medium camera preset (480p on Android; raised to 720p `high` in SCAN-03), ML Kit pipeline decoupling, NMS IoU > 0.35 containment filtering.
   - PERF-03: Paginated catalog queries (`LIMIT / OFFSET`, 50 items/page).
 - [x] **Phase 2: UI / UX Overhaul & Theme Persistence**
   - UI-01 & UI-02: Modernized dark theme palette (`#18181B` AppBar, `#121212` Scaffold, `#1E222B` Cards).
@@ -258,6 +317,6 @@ All items from the v2.0 baseline have been fully implemented, verified, and back
   - Extracted sheets and dialogs (`CheckoutSheet`, `QuickItemSheet`, `CustomerPickerSheet`, `ReceiptDialog`).
   - Split monolith into 4 domain DAOs (`ItemDao`, `SalesDao`, `CustomerDao`, `StockMovementDao`).
   - Shared formatters and validators (`AppFormatters`, `AppValidators`).
-  - 86/86 automated unit and regression tests passing (`flutter test`).
+  - 86/86 automated unit and regression tests passing at the time (`flutter test`); 98 as of Phase 9.
 - [x] **Phase 6: Developer Tooling & DevOps**
   - Git repository initialized on `main` branch with clean `.gitignore`.
