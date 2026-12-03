@@ -4,7 +4,6 @@ import 'dart:math';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_mlkit_image_labeling/google_mlkit_image_labeling.dart';
 import 'package:google_mlkit_object_detection/google_mlkit_object_detection.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../models/item.dart';
 import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
+import '../repositories/item_repository.dart';
 import '../services/object_detection_service.dart';
 import '../utils/item_matcher.dart';
 
@@ -21,8 +21,8 @@ enum _ScanStage { idle, processing, review }
 enum AiPhotoScanMode { checkout, restock }
 
 /// In-app camera that analyzes a single captured photo:
-/// object detection counts the products, image labeling + OCR identify them
-/// against inventory. Supports both checkout mode and restock mode.
+/// object detection counts the products and OCR identifies them against the
+/// full inventory catalog. Supports both checkout mode and restock mode.
 class AiPhotoScanner extends StatefulWidget {
   final AiPhotoScanMode mode;
   final Item? targetItem;
@@ -46,7 +46,6 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
   String? _errorMessage;
 
   final ObjectDetectionService _objectDetection = ObjectDetectionService();
-  ImageLabeler? _labeler;
   TextRecognizer? _textRecognizer;
 
   _ScanStage _stage = _ScanStage.idle;
@@ -68,7 +67,6 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
     WidgetsBinding.instance.removeObserver(this);
     _controller?.dispose();
     _objectDetection.close();
-    _labeler?.close();
     _textRecognizer?.close();
     super.dispose();
   }
@@ -96,7 +94,8 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
 
       final controller = CameraController(
         back,
-        ResolutionPreset.medium,
+        // 720p: small sachet print is too few pixels for OCR at 480p.
+        ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
@@ -136,6 +135,15 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
       _resultMessage = null;
     });
 
+    // Load the whole catalog (not just the inventory screen's first page) in
+    // parallel with the camera + ML work, so every product can be matched.
+    final catalogFuture = widget.targetItem == null
+        ? context.read<ItemRepository>().getAllItems()
+        : Future.value(const <Item>[]);
+    // Errors still reach the `await` below; this only stops them being
+    // reported as unhandled if the scan exits before awaiting.
+    catalogFuture.ignore();
+
     XFile? photo;
     try {
       photo = await controller.takePicture();
@@ -143,18 +151,19 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
 
       _textRecognizer ??= TextRecognizer(script: TextRecognitionScript.latin);
 
-      // Tier 1: Run lightweight object detection + Latin text recognition (OCR)
-      final step1Results = await Future.wait([
+      // Object detection counts products; Latin OCR reads their labels.
+      final results = await Future.wait([
         _objectDetection.detectSingle(inputImage),
         _textRecognizer!.processImage(inputImage),
       ]);
 
-      final detectedObjects = step1Results[0] as List<DetectedObject>;
-      final recognizedText = step1Results[1] as RecognizedText;
+      final detectedObjects = results[0] as List<DetectedObject>;
+      final recognizedText = results[1] as RecognizedText;
       final objectCount = max(detectedObjects.length, 1);
 
-      final rawTokens = recognizedText.blocks.map((block) => block.text).toList();
-      var keywords = extractKeywords(rawTokens);
+      final keywords = extractKeywords(
+        recognizedText.blocks.map((block) => block.text),
+      );
 
       final additions = <ResolvedAddition>[];
       if (widget.targetItem != null) {
@@ -162,23 +171,8 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
           ResolvedAddition(item: widget.targetItem!, quantity: objectCount),
         );
       } else {
-        if (!mounted) return;
-        final inventory = context.read<InventoryProvider>();
-        var matches = matchItemsToKeywords(inventory.items, keywords);
-
-        // Tier 2: Trigger heavy ImageLabeler only if OCR yields zero catalog matches
-        if (matches.isEmpty) {
-          _labeler ??= ImageLabeler(
-            options: ImageLabelerOptions(confidenceThreshold: 0.45),
-          );
-          final labels = await _labeler!.processImage(inputImage);
-          if (!mounted) return;
-          if (labels.isNotEmpty) {
-            rawTokens.addAll(labels.map((label) => label.label));
-            keywords = extractKeywords(rawTokens);
-            matches = matchItemsToKeywords(inventory.items, keywords);
-          }
-        }
+        final catalog = await catalogFuture;
+        final matches = matchItemsToKeywords(catalog, keywords);
 
         _lastKeywords = keywords;
 

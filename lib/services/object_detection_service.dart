@@ -6,22 +6,10 @@ import 'package:google_mlkit_object_detection/google_mlkit_object_detection.dart
 /// with spatial non-maximum suppression (NMS) and containment filtering
 /// to prevent multi-detection false positives on a single physical product.
 class ObjectDetectionService {
-  ObjectDetector? _streamDetector;
   ObjectDetector? _singleDetector;
 
-  /// Detector for live camera frames: tracks up to 5 objects and assigns
-  /// stable tracking IDs across frames.
-  ObjectDetector get streamDetector {
-    return _streamDetector ??= ObjectDetector(
-      options: ObjectDetectorOptions(
-        mode: DetectionMode.stream,
-        classifyObjects: false,
-        multipleObjects: true,
-      ),
-    );
-  }
-
   /// Detector for still photos: no tracking IDs, but complete boxes.
+  /// Note: ML Kit's base model reports at most 5 objects per image.
   ObjectDetector get singleDetector {
     return _singleDetector ??= ObjectDetector(
       options: ObjectDetectorOptions(
@@ -31,9 +19,6 @@ class ObjectDetectionService {
       ),
     );
   }
-
-  Future<List<DetectedObject>> detectStream(InputImage image) =>
-      streamDetector.processImage(image);
 
   Future<List<DetectedObject>> detectSingle(InputImage image) async {
     final raw = await singleDetector.processImage(image);
@@ -143,9 +128,7 @@ class ObjectDetectionService {
   }
 
   void close() {
-    _streamDetector?.close();
     _singleDetector?.close();
-    _streamDetector = null;
     _singleDetector = null;
   }
 }
