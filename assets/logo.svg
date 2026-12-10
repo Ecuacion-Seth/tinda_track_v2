@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect width="120" height="120" rx="27" fill="#0F6E56"/>
+  <polygon points="20,20 100,20 107,42 13,42" fill="#FAC775"/>
+  <polygon points="31,20 42,20 39,42 26,42" fill="#D85A30"/>
+  <polygon points="54,20 66,20 66,42 54,42" fill="#D85A30"/>
+  <polygon points="78,20 89,20 94,42 81,42" fill="#D85A30"/>
+  <circle cx="19" cy="42" r="6" fill="#FAC775"/>
+  <circle cx="32.5" cy="42" r="6" fill="#D85A30"/>
+  <circle cx="46" cy="42" r="6" fill="#FAC775"/>
+  <circle cx="60" cy="42" r="6" fill="#D85A30"/>
+  <circle cx="74" cy="42" r="6" fill="#FAC775"/>
+  <circle cx="87.5" cy="42" r="6" fill="#D85A30"/>
+  <circle cx="101" cy="42" r="6" fill="#FAC775"/>
+  <rect x="28" y="58" width="64" height="11" rx="3" fill="#FFFFFF"/>
+  <rect x="48" y="73" width="5" height="30" rx="1" fill="#FFFFFF"/>
+  <rect x="56" y="73" width="3" height="30" rx="1" fill="#FFFFFF"/>
+  <rect x="62" y="73" width="7" height="30" rx="1" fill="#FFFFFF"/>
+  <rect x="72" y="73" width="2" height="30" rx="1" fill="#9FE1CB"/>
+</svg>

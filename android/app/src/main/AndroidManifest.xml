@@ -2,7 +2,7 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
-        android:label="tinda_track_v2"
+        android:label="TindaTrack"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon">
         <activity

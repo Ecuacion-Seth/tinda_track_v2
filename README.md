@@ -1,3 +1,5 @@
+<img src="assets/icon.png" alt="TindaTrack icon" width="96" align="right">
+
 # TindaTrack v2
 
 Offline-first point-of-sale and inventory app for Philippine *sari-sari* stores, built with Flutter. Everything is stored on the device in SQLite. There is no server and no account.
@@ -118,6 +120,7 @@ lib/
   utils/         Formatters, validators, CSV helpers, OCR keyword matcher
 test/            Unit, repository, migration and regression tests
 docs/            System analysis & design document
+tool/            make_icons.py: redraws the app icon (needs Pillow), then run `dart run flutter_launcher_icons`
 ```
 
 ## Documentation
