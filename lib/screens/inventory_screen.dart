@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/item.dart';
 import '../providers/inventory_provider.dart';
+import '../repositories/item_repository.dart';
 import '../utils/formatters.dart';
 import '../widgets/dialogs/restock_dialog.dart';
 import '../widgets/dialogs/unpack_tingi_dialog.dart';
@@ -27,21 +30,76 @@ class _InventoryScreenState extends State<InventoryScreen> {
   String _searchQuery = '';
   String? _selectedCategory; // null = All
 
+  /// While a search or category filter is active, results come from the
+  /// database (whole catalog) rather than the provider's paged list.
+  List<Item>? _searchResults;
+  Timer? _searchDebounce;
+  int _searchSeq = 0;
+  late final InventoryProvider _inventory;
+
+  bool get _isFiltering =>
+      _searchQuery.trim().isNotEmpty || _selectedCategory != null;
+
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _inventory = context.read<InventoryProvider>();
+    // Re-run the active search after any add/edit/restock/delete.
+    _inventory.addListener(_onInventoryChanged);
   }
 
   @override
   void dispose() {
+    _inventory.removeListener(_onInventoryChanged);
+    _searchDebounce?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
+  void _onInventoryChanged() {
+    if (_isFiltering && !_inventory.isLoading) _scheduleSearch();
+  }
+
+  void _setFilters({String? query, String? category, bool clearCategory = false}) {
+    setState(() {
+      if (query != null) _searchQuery = query;
+      if (clearCategory) {
+        _selectedCategory = null;
+      } else if (category != null) {
+        _selectedCategory = category;
+      }
+      if (!_isFiltering) _searchResults = null;
+    });
+    _scheduleSearch();
+  }
+
+  void _scheduleSearch() {
+    _searchDebounce?.cancel();
+    if (!_isFiltering) return;
+    _searchDebounce = Timer(const Duration(milliseconds: 250), _runSearch);
+  }
+
+  Future<void> _runSearch() async {
+    final seq = ++_searchSeq;
+    try {
+      final results = await context.read<ItemRepository>().getItemsPaged(
+            limit: 500,
+            query: _searchQuery.trim(),
+            categoryId: _selectedCategory,
+          );
+      // Ignore responses that arrive after a newer search started.
+      if (!mounted || seq != _searchSeq || !_isFiltering) return;
+      setState(() => _searchResults = results);
+    } catch (_) {
+      // Keep showing the locally filtered list.
+    }
+  }
+
   void _onScroll() {
+    if (_isFiltering) return; // search results are not paged
     if (_scrollController.hasClients &&
         _scrollController.position.pixels >=
             _scrollController.position.maxScrollExtent - 200) {
@@ -53,7 +111,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
   Widget build(BuildContext context) {
     final inventory = context.watch<InventoryProvider>();
     final items = inventory.items;
-    final filtered = items.where(_matchesFilters).toList();
+    // Until the database search answers, filter what is already loaded.
+    final filtered = _isFiltering
+        ? (_searchResults ?? items.where(_matchesFilters).toList())
+        : items;
+    final showPagingSpinner = !_isFiltering && inventory.isLoadingMore;
 
     return Scaffold(
       appBar: AppBar(
@@ -129,14 +191,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
                               icon: const Icon(Icons.clear),
                               onPressed: () {
                                 _searchController.clear();
-                                setState(() => _searchQuery = '');
+                                _setFilters(query: '');
                               },
                             ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    onChanged: (value) => setState(() => _searchQuery = value),
+                    onChanged: (value) => _setFilters(query: value),
                   ),
                 ),
                 SizedBox(
@@ -150,8 +212,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         child: FilterChip(
                           selected: _selectedCategory == null,
                           label: const Text('All'),
-                          onSelected: (_) =>
-                              setState(() => _selectedCategory = null),
+                          onSelected: (_) => _setFilters(clearCategory: true),
                         ),
                       ),
                       for (final category in inventory.categories)
@@ -160,12 +221,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           child: FilterChip(
                             selected: _selectedCategory == category.id,
                             label: Text(category.name),
-                            onSelected: (_) => setState(
-                              () => _selectedCategory =
-                                  _selectedCategory == category.id
-                                  ? null
-                                  : category.id,
-                            ),
+                            onSelected: (_) => _selectedCategory == category.id
+                                ? _setFilters(clearCategory: true)
+                                : _setFilters(category: category.id),
                           ),
                         ),
                     ],
@@ -184,7 +242,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           child: ListView.separated(
                             controller: _scrollController,
                             physics: const AlwaysScrollableScrollPhysics(),
-                            itemCount: filtered.length + (inventory.isLoadingMore ? 1 : 0),
+                            itemCount: filtered.length + (showPagingSpinner ? 1 : 0),
                             separatorBuilder: (_, _) =>
                                 const Divider(height: 1),
                             itemBuilder: (context, index) {
@@ -485,12 +543,13 @@ class _ItemTile extends StatelessWidget {
   Future<void> _showUnpackDialog(BuildContext context) async {
     HapticFeedback.selectionClick();
     final inventory = context.read<InventoryProvider>();
-    Item? parent;
-    try {
-      parent = inventory.items.firstWhere((i) => i.id == item.parentItemId);
-    } catch (_) {
-      parent = null;
-    }
+    // Look the parent up in the database: it may not be in the loaded page,
+    // and its live stock is what the unpack check needs.
+    final parentId = item.parentItemId;
+    final parent = parentId == null
+        ? null
+        : await context.read<ItemRepository>().getItemById(parentId);
+    if (!context.mounted) return;
 
     if (parent == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -514,7 +573,7 @@ class _ItemTile extends StatelessWidget {
 
     final boxes = await showDialog<int>(
       context: context,
-      builder: (_) => UnpackTingiDialog(childItem: item, parentItem: parent!),
+      builder: (_) => UnpackTingiDialog(childItem: item, parentItem: parent),
     );
 
     if (boxes == null || boxes <= 0 || !context.mounted) return;

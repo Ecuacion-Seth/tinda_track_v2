@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../db/database_helper.dart';
 import '../providers/inventory_provider.dart';
 import '../providers/theme_provider.dart';
+import '../repositories/item_repository.dart';
 import '../services/export_service.dart';
 import 'stock_movements_screen.dart';
 
@@ -26,18 +27,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ExportService get _exportService => ExportService(DatabaseHelper.instance);
 
   Future<void> _exportInventory() async {
-    final inventory = context.read<InventoryProvider>();
-    if (inventory.items.isEmpty) {
-      _showMessage('Nothing to export - inventory is empty.');
-      return;
-    }
+    final repo = context.read<ItemRepository>();
     setState(() => _isExporting = true);
     try {
+      // Export the whole catalog, not just the inventory screen's loaded page.
+      final items = await repo.getAllItems();
+      if (items.isEmpty) {
+        _showMessage('Nothing to export - inventory is empty.');
+        return;
+      }
       final categoryMap = {
-        for (final c in inventory.categories) c.id: c.name,
+        for (final c in await repo.getCategories()) c.id: c.name,
       };
       final file = await _exportService.buildInventoryCsv(
-        inventory.items,
+        items,
         categoryMap: categoryMap,
       );
       await SharePlus.instance.share(ShareParams(files: [file]));
@@ -65,15 +68,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _isBackingUp = true);
     try {
       final srcPath = await DatabaseHelper.instance.getDatabasePath();
-      final src = File(srcPath);
-      if (!src.existsSync()) {
+      if (!File(srcPath).existsSync()) {
         _showMessage('Database file not found.', isError: true);
         return;
       }
       final cacheDir = await getTemporaryDirectory();
       final timestamp = DateTime.now().toIso8601String().replaceAll(':', '-').substring(0, 19);
       final dest = File('${cacheDir.path}/tindatrack_backup_$timestamp.db');
-      await src.copy(dest.path);
+      // Checkpoints the WAL first so the copy includes the latest sales.
+      await DatabaseHelper.instance.createBackupCopy(dest.path);
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(dest.path)],
@@ -255,7 +258,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   enabled: !_isBackingUp,
                   leading: Icon(Icons.save_alt, color: Colors.blue.shade600),
                   title: const Text('Backup Database'),
-                  subtitle: const Text('Share a full .db backup file (for restore)'),
+                  subtitle: const Text('Share a full copy of the database (.db file)'),
                   trailing: _isBackingUp
                       ? const SizedBox(
                           width: 22, height: 22,

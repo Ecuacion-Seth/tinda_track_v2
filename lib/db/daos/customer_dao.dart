@@ -32,9 +32,27 @@ class CustomerDao {
     );
   }
 
+  /// Deletes a customer together with their debt history, in one transaction.
+  /// Refuses (throws [StateError]) while the customer still owes money, so an
+  /// unpaid balance can't disappear by accident.
   Future<int> deleteCustomer(String id) async {
     final db = await _db;
-    return db.delete('customers', where: 'id = ?', whereArgs: [id]);
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'customers',
+        columns: ['total_debt'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) return 0;
+      final debt = (rows.first['total_debt'] as num?)?.toDouble() ?? 0.0;
+      if (debt > 0.005) {
+        throw StateError('Customer still owes ${debt.toStringAsFixed(2)}');
+      }
+      await txn.delete('debt_logs', where: 'customer_id = ?', whereArgs: [id]);
+      return txn.delete('customers', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<List<Map<String, dynamic>>> getDebtLogsForCustomer(

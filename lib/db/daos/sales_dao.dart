@@ -316,7 +316,9 @@ class SalesDao {
       SELECT SUM(total_price) as revenue,
              SUM(COALESCE(cost_total, 0)) as cogs,
              SUM(quantity_sold) as units,
-             COUNT(id) as trans_count
+             -- Receipts, not lines. Legacy rows without a transaction_id
+             -- each count as their own receipt.
+             COUNT(DISTINCT COALESCE(transaction_id, id)) as trans_count
       FROM sales WHERE voided = 0 AND sold_at LIKE ?
     ''',
       [likeString],

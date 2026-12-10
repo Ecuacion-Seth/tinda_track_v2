@@ -34,12 +34,12 @@ This document serves as the master backlog, defect tracker, and engineering road
 | **SCAN-02** | Phase 9 | AI Scanner | **P2 (Medium)** | 🟢 Done | Remove ML Kit image-labeling fallback and package (never matched product names) |
 | **SCAN-03** | Phase 9 | AI Scanner | **P2 (Medium)** | 🟢 Done | Capture at `ResolutionPreset.high` (720p) for legible sachet print |
 | **SCAN-04** | Phase 9 | AI Scanner | **P3 (Low)** | 🟢 Done | Remove unused stream-mode object detector |
-| **FIX-10** | Phase 9 | Database | **P1 (High)** | 🔴 Open | Enable `PRAGMA foreign_keys`; customer delete orphans `debt_logs`, allows unpaid balances |
-| **FIX-11** | Phase 9 | Database | **P1 (High)** | 🔴 Open | Pre-migration snapshot is overwritten on every launch |
-| **FIX-12** | Phase 9 | Database | **P1 (High)** | 🔴 Open | Add missing v5 columns to `_upgradeDB`; stop swallowing errors in `verifySchemaIntegrity` |
-| **FIX-13** | Phase 9 | Dashboard / Inventory | **P1 (High)** | 🔴 Open | Dashboard counts and inventory search only cover the first 50 loaded items |
-| **FIX-14** | Phase 9 | Settings / Backup | **P1 (High)** | 🔴 Open | `.db` backup copied without WAL checkpoint may miss recent sales; no restore flow |
-| **FIX-15** | Phase 9 | Reports | **P3 (Low)** | 🔴 Open | Monthly "transactions" counts sale lines, not receipts |
+| **FIX-10** | Phase 9 | Customers / Utang | **P1 (High)** | 🟢 Done | Customer delete removes their `debt_logs` atomically and is refused while a balance is owed |
+| **FIX-11** | Phase 9 | Database | **P1 (High)** | 🟢 Done | Pre-migration snapshot only taken before an upgrade, versioned, never overwritten |
+| **FIX-12** | Phase 9 | Database | **P1 (High)** | 🟢 Done | Schema v6: explicit v5 columns, legacy `sales.item_id NOT NULL` removed, integrity errors surface |
+| **FIX-13** | Phase 9 | Dashboard / Inventory | **P1 (High)** | 🟢 Done | Counts, search, parent pickers, barcode check, tingi lookup and CSV export use the whole catalog |
+| **FIX-14** | Phase 9 | Settings / Backup | **P1 (High)** | 🟢 Done | Backup checkpoints the WAL before copying (restore flow still not built) |
+| **FIX-15** | Phase 9 | Reports | **P3 (Low)** | 🟢 Done | Monthly "transactions" counts receipts; demo sales get receipt ids |
 | **ML-01** | Phase 9 | AI Scanner | **P2 (Medium)** | 🔴 Open | Upgrade `google_mlkit_*` 0.17 → 1.x and remove exact version pins (needs device testing) |
 | **ML-02** | Phase 9 | Build / Size | **P3 (Low)** | 🔴 Open | Use unbundled (Play services) barcode model for `mobile_scanner`; ship split-ABI APKs / app bundle |
 | **ML-03** | Phase 9 | AI Scanner | **P3 (Low)** | ⚪ Known limit | ML Kit base object detector reports ≤ 5 objects, so photo counts cap at 5 |
@@ -63,13 +63,13 @@ Phase 8: Complete UI Semantic Token Modernization (Light & Dark Mode Neutrality)
   ├── [x] THEME-04: StatTile & StatCard secondary text onSurfaceVariant tokens
   └── [x] THEME-05: QuickItemSheet subtitle onSurfaceVariant token
 
-Phase 9: Stock / Utang Integrity & AI Scanner Tuning — [IN PROGRESS]
+Phase 9: Stock / Utang Integrity & AI Scanner Tuning — [ML follow-ups open]
   ├── [x] FIX-06: Relative stock decrement at checkout (no stale snapshot writes)
   ├── [x] FIX-07: Atomic DB-keyed restock + movement log
   ├── [x] FIX-08: Utang charge inside the checkout transaction
   ├── [x] FIX-09: Debt reversal on void
   ├── [x] SCAN-01..04: Full-catalog OCR matching, drop image labeling, 720p capture, dead code
-  ├── [ ] FIX-10..15: Foreign keys, snapshot, migrations, paged counts, WAL backup, report count
+  ├── [x] FIX-10..15: Customer delete, snapshot, schema v6, whole-catalog lookups, WAL backup, report count
   └── [ ] ML-01..02: ML Kit 1.x upgrade, APK size reduction
 
 Maintenance & Upstream Tooling
@@ -264,16 +264,26 @@ Maintenance & Upstream Tooling
   - The image-labeling tier and the `google_mlkit_image_labeling` dependency are removed: its ~400 generic labels never matched product names.
   - Capture uses `ResolutionPreset.high` (720p). `medium` is only 480p on Android, which is too low for small sachet print.
   - The unused stream detector is removed.
-- **Tests:** `test/data_integrity_test.dart` adds 10 regression tests covering these cases. **98/98 tests pass.**
+- **Tests:** `test/data_integrity_test.dart` adds 10 regression tests covering these cases. 
+- **FIX-10 — Customer delete** (`CustomerDao.deleteCustomer`): deletes the customer's `debt_logs` in the same transaction, and throws (with a message in `CustomersScreen`) while `total_debt > 0`. `PRAGMA foreign_keys` was deliberately **not** enabled globally. With the existing `ON DELETE NO ACTION` constraints it would make every item with sales history undeletable, and the app intentionally keeps that history as "Deleted item".
+- **FIX-11 — Migration snapshot** (`DatabaseHelper._snapshotBeforeMigration`): reads `user_version` read-only first and copies the file (plus `-wal`/`-shm`) to `tindatrack_pre_migration_v<old>.db` only when an upgrade is pending. An existing snapshot is never overwritten.
+- **FIX-12 — Schema v6** (`DatabaseHelper`):
+  - Every column is added through an idempotent `_ensureColumn`. `discount_amount`, `parent_item_id` and `pieces_per_unit` are now part of the v5 migration step.
+  - The new v6 step rebuilds `sales` when an install from the v2.0 baseline still has `item_id TEXT NOT NULL`. On those installs every quick-item sale failed.
+  - `verifySchemaIntegrity` no longer swallows errors. Instead, `main()` shows a startup error screen rather than a blank app.
+  - First-open is now guarded against two concurrent callers.
+- **FIX-13 — Whole-catalog lookups:**
+  - The dashboard tiles use SQL counts (and refresh when stock changes).
+  - Inventory search and category filters query the database (debounced; up to 500 results).
+  - The tingi parent pickers (Add/Edit Item), the duplicate-barcode check, the tingi unpack parent lookup, and the Inventory CSV export all read the full catalog.
+  - `InventoryProvider.totalItems`, `lowStockCount` and `search` were removed so the paged list can't be mistaken for the catalog.
+- **FIX-14 — Backup** (`DatabaseHelper.createBackupCopy`): runs `PRAGMA wal_checkpoint(TRUNCATE)` before copying. The settings subtitle no longer promises a restore, since there is no restore flow yet.
+- **FIX-15 — Report count:** `COUNT(DISTINCT COALESCE(transaction_id, id))`. Seeded demo sales now get their own `transaction_id`, so they appear in Sales History.
+- **Tests:** 3 more regression tests, plus updated customer-delete and migration (v3 → v6) tests. **101/101 tests pass.**
+
 
 ### Open
 
-- **FIX-10:** Open the DB with `onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON')`, delete a customer's `debt_logs` with them (or block deletion while `total_debt > 0`), and decide how deleted items should affect history.
-- **FIX-11:** Only snapshot `tindatrack_pre_migration.db` when the on-disk `user_version` is below the target schema version.
-- **FIX-12:** Add `discount_amount`, `parent_item_id` and `pieces_per_unit` ALTERs to the version-gated migrations, and let `verifySchemaIntegrity` failures surface.
-- **FIX-13:** Use `DashboardStats.totalItems` / `lowStockCount` (SQL) on the dashboard, and search the database via `getItemsPaged(query:)` instead of `InventoryProvider.search`.
-- **FIX-14:** Run `PRAGMA wal_checkpoint(TRUNCATE)` (or `VACUUM INTO`) before sharing the backup, and add a restore flow.
-- **FIX-15:** Use `COUNT(DISTINCT transaction_id)` in `getMonthlySalesSummary`. Seeded demo sales have no `transaction_id`, so they also don't appear in Sales History.
 - **ML-01:** `google_mlkit_object_detection` / `_text_recognition` are on 0.17.x, and 1.0.3 is available. The text-recognition package is pinned to an exact version. Upgrade together and re-test on a device.
 - **ML-02:** Set `dev.steenbakker.mobile_scanner.useUnbundled=true` in `android/gradle.properties` to use the Play services barcode model, and distribute split-ABI APKs or an app bundle.
 
@@ -317,6 +327,6 @@ All items from the v2.0 baseline have been fully implemented, verified, and back
   - Extracted sheets and dialogs (`CheckoutSheet`, `QuickItemSheet`, `CustomerPickerSheet`, `ReceiptDialog`).
   - Split monolith into 4 domain DAOs (`ItemDao`, `SalesDao`, `CustomerDao`, `StockMovementDao`).
   - Shared formatters and validators (`AppFormatters`, `AppValidators`).
-  - 86/86 automated unit and regression tests passing at the time (`flutter test`); 98 as of Phase 9.
+  - 86/86 automated unit and regression tests passing at the time (`flutter test`); 101 as of Phase 9.
 - [x] **Phase 6: Developer Tooling & DevOps**
   - Git repository initialized on `main` branch with clean `.gitignore`.

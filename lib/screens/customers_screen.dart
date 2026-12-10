@@ -53,6 +53,19 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 
   Future<void> _deleteCustomer(Customer customer) async {
+    if (customer.totalDebt > 0.005) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${customer.name} still owes ${AppFormatters.peso(customer.totalDebt)}. '
+            'Record their payment before deleting.',
+          ),
+          backgroundColor: Colors.red.shade400,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -77,7 +90,18 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await context.read<ItemRepository>().deleteCustomer(customer.id);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await context.read<ItemRepository>().deleteCustomer(customer.id);
+    } catch (_) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Could not delete ${customer.name}. Check their balance.'),
+          backgroundColor: Colors.red.shade400,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
     _load();
   }
 

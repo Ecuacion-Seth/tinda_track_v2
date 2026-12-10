@@ -115,6 +115,27 @@ void main() {
     final v5SalesInfo = await db.rawQuery('PRAGMA table_info(sales)');
     final v5SalesColNames = v5SalesInfo.map((c) => c['name'] as String).toSet();
     expect(v5SalesColNames.contains('quick_label'), isTrue);
+    expect(v5SalesColNames.contains('discount_amount'), isTrue);
+    final v5ItemCols = (await db.rawQuery('PRAGMA table_info(items)'))
+        .map((c) => c['name'] as String)
+        .toSet();
+    expect(v5ItemCols.containsAll({'parent_item_id', 'pieces_per_unit'}), isTrue);
+
+    // v6: the legacy NOT NULL on sales.item_id is dropped (quick items have
+    // no catalog item), and existing rows survive the table rebuild.
+    final itemIdCol = v5SalesInfo.firstWhere((c) => c['name'] == 'item_id');
+    expect(itemIdCol['notnull'], 0);
+    expect((await db.query('sales')).single['transaction_id'], 'txn_1');
+    await db.insert('sales', {
+      'id': 'quick_1',
+      'item_id': null,
+      'quick_label': 'Ice Candy',
+      'quantity_sold': 1,
+      'total_price': 5.0,
+      'sold_at': '2026-01-03T12:00:00.000',
+      'transaction_id': 'txn_2',
+    });
+    expect((await db.query('sales')).length, 2);
 
     await db.close();
   });

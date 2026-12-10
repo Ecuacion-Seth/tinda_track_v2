@@ -256,9 +256,22 @@ void main() {
       c = updatedCusts.firstWhere((x) => x['id'] == 'cust-dao-1');
       expect(c['total_debt'], equals(50.0));
 
-      await customerDao.deleteCustomer('cust-dao-1');
+      // Deleting is refused while a balance is outstanding...
+      expect(
+        () => customerDao.deleteCustomer('cust-dao-1'),
+        throwsA(isA<StateError>()),
+      );
+
+      // ...and once settled, the customer and their history go together.
+      await customerDao.recordDebtTransaction(
+        customerId: 'cust-dao-1',
+        amount: 50.0,
+        type: 'payment',
+      );
+      expect(await customerDao.deleteCustomer('cust-dao-1'), 1);
       final remaining = await customerDao.getAllCustomers();
       expect(remaining.any((x) => x['id'] == 'cust-dao-1'), isFalse);
+      expect(await customerDao.getDebtLogsForCustomer('cust-dao-1'), isEmpty);
     });
   });
 

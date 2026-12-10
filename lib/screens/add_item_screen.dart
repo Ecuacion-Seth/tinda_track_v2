@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/item.dart';
 import '../providers/inventory_provider.dart';
+import '../repositories/item_repository.dart';
 
 class AddItemScreen extends StatefulWidget {
   final String? initialBarcode;
@@ -31,6 +32,20 @@ class _AddItemScreenState extends State<AddItemScreen> {
 
   InventoryProvider get inventory => context.read<InventoryProvider>();
 
+  /// Parent (wholesale) candidates come from the whole catalog, not the
+  /// inventory screen's first page, so any box can be linked.
+  List<Item> _parentCandidates = const [];
+
+  Future<void> _loadParentCandidates() async {
+    final all = await context.read<ItemRepository>().getAllItems();
+    if (!mounted) return;
+    setState(() {
+      _parentCandidates = all
+          .where((i) => i.parentItemId == null || i.parentItemId!.isEmpty)
+          .toList();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -42,6 +57,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
       text: widget.initialBarcode ?? '',
     );
     _piecesPerUnitController = TextEditingController(text: '1');
+    _loadParentCandidates();
   }
 
   @override
@@ -93,11 +109,13 @@ class _AddItemScreenState extends State<AddItemScreen> {
     // Duplicate barcode guard.
     final barcode = item.barcode;
     if (barcode != null && barcode.isNotEmpty) {
-      final existing = inventory.items.where((i) => i.barcode == barcode).toList();
-      if (existing.isNotEmpty && mounted) {
+      // Checked against the database, not just the loaded page.
+      final existing =
+          await context.read<ItemRepository>().getItemByBarcode(barcode);
+      if (existing != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Barcode already used by "${existing.first.name}"'),
+            content: Text('Barcode already used by "${existing.name}"'),
             backgroundColor: Colors.red.shade400,
             behavior: SnackBarBehavior.floating,
           ),
@@ -293,10 +311,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
                         value: null,
                         child: Text('None (Independent Item)'),
                       ),
-                      ...inventory.items
-                          .where((i) =>
-                              i.parentItemId == null || i.parentItemId!.isEmpty)
-                          .map(
+                      ..._parentCandidates.map(
                             (parent) => DropdownMenuItem<String?>(
                               value: parent.id,
                               child: Text('${parent.name} (Stock: ${parent.quantity})'),

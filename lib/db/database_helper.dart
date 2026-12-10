@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
@@ -15,7 +16,11 @@ import 'daos/stock_movement_dao.dart';
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
   static Database? _database;
+  static Future<Database>? _opening;
   final _uuid = const Uuid();
+
+  /// Current schema version. Bump together with a new `_upgradeDB` step.
+  static const int schemaVersion = 6;
 
   late final ItemDao itemDao = ItemDao(() => database);
   late final SalesDao salesDao = SalesDao(() => database);
@@ -32,7 +37,14 @@ class DatabaseHelper {
 
   Future<Database> get database async {
     if (_database != null) return _database!;
-    _database = await _initDB('tindatrack.db');
+    // Share one in-flight open so concurrent first callers don't each open
+    // (and migrate) the database.
+    _opening ??= _initDB('tindatrack.db');
+    try {
+      _database = await _opening!;
+    } finally {
+      _opening = null;
+    }
     return _database!;
   }
 
@@ -40,25 +52,42 @@ class DatabaseHelper {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
-    // Defensive pre-migration snapshot
-    final file = File(path);
-    if (await file.exists()) {
-      try {
-        final snapshotPath = join(dbPath, 'tindatrack_pre_migration.db');
-        await file.copy(snapshotPath);
-      } catch (_) {
-        // Non-blocking snapshot fallback
-      }
-    }
+    await _snapshotBeforeMigration(dbPath, path);
 
     final db = await openDatabase(
       path,
-      version: 5,
+      version: schemaVersion,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
     await verifySchemaIntegrity(db);
     return db;
+  }
+
+  /// Copies the database aside only when an upgrade is about to run, into a
+  /// file named after the old version, so a failed migration can't overwrite
+  /// the last good snapshot on a later launch.
+  Future<void> _snapshotBeforeMigration(String dbPath, String path) async {
+    final file = File(path);
+    if (!await file.exists()) return;
+    try {
+      final probe = await openReadOnlyDatabase(path);
+      final onDiskVersion = await probe.getVersion();
+      await probe.close();
+      if (onDiskVersion <= 0 || onDiskVersion >= schemaVersion) return;
+
+      final snapshot = join(dbPath, 'tindatrack_pre_migration_v$onDiskVersion.db');
+      if (await File(snapshot).exists()) return; // keep the first good copy
+      await file.copy(snapshot);
+      for (final suffix in ['-wal', '-shm']) {
+        final side = File('$path$suffix');
+        if (await side.exists()) await side.copy('$snapshot$suffix');
+      }
+    } catch (e) {
+      // A snapshot failure must not block startup; the migration itself is
+      // transactional.
+      debugPrint('Pre-migration snapshot failed: $e');
+    }
   }
 
   Future<void> _upgradeDB(
@@ -67,134 +96,99 @@ class DatabaseHelper {
     int newVersion,
   ) async {
     if (oldVersion < 2) {
-      await db.execute('''
-        CREATE TABLE seasonal_recommendations (
-          id TEXT PRIMARY KEY,
-          month INTEGER NOT NULL,
-          event_name TEXT NOT NULL,
-          product_name TEXT NOT NULL,
-          category TEXT NOT NULL,
-          reason TEXT NOT NULL,
-          urgency INTEGER NOT NULL,
-          weeks_before INTEGER NOT NULL
-        )
-      ''');
+      await db.execute(_seasonalTableSql);
       await seedSeasonalData(db);
     }
     if (oldVersion < 3) {
       // Receipt grouping + soft-void support for sales history.
+      await _ensureColumn(db, 'sales', 'transaction_id', 'TEXT');
+      await _ensureColumn(db, 'sales', 'voided', 'INTEGER DEFAULT 0');
       await db.execute(
-        'ALTER TABLE sales ADD COLUMN transaction_id TEXT',
-      );
-      await db.execute(
-        'ALTER TABLE sales ADD COLUMN voided INTEGER DEFAULT 0',
-      );
-      await db.execute(
-        'CREATE INDEX idx_sales_transaction ON sales (transaction_id)',
+        'CREATE INDEX IF NOT EXISTS idx_sales_transaction ON sales (transaction_id)',
       );
     }
     if (oldVersion < 4) {
       // v4: cost price, expiration dates, customers, debt logs, stock movements.
-      await db.execute(
-        'ALTER TABLE items ADD COLUMN cost_price REAL DEFAULT 0.0',
-      );
-      await db.execute(
-        'ALTER TABLE items ADD COLUMN expiration_date TEXT',
-      );
-      await db.execute(
-        'ALTER TABLE sales ADD COLUMN cost_total REAL DEFAULT 0.0',
-      );
+      await _ensureColumn(db, 'items', 'cost_price', 'REAL DEFAULT 0.0');
+      await _ensureColumn(db, 'items', 'expiration_date', 'TEXT');
+      await _ensureColumn(db, 'sales', 'cost_total', 'REAL DEFAULT 0.0');
       await _createCustomerTables(db);
       await _createStockMovementsTable(db);
     }
     if (oldVersion < 5) {
-      // v5: quick_label for ad-hoc quick items on sales receipts.
-      final salesCols = await db.rawQuery('PRAGMA table_info(sales)');
-      final hasQuickLabel = salesCols.any((c) => c['name'] == 'quick_label');
-      if (!hasQuickLabel) {
-        await db.execute(
-          'ALTER TABLE sales ADD COLUMN quick_label TEXT',
-        );
-      }
+      // v5: quick items, discounts and tingi. These columns used to be added
+      // only by verifySchemaIntegrity; migrate them explicitly.
+      await _ensureColumn(db, 'sales', 'quick_label', 'TEXT');
+      await _ensureColumn(db, 'sales', 'discount_amount', 'REAL DEFAULT 0.0');
+      await _ensureColumn(db, 'items', 'parent_item_id', 'TEXT');
+      await _ensureColumn(db, 'items', 'pieces_per_unit', 'INTEGER DEFAULT 1');
+      await _createAppSettingsTable(db);
+    }
+    if (oldVersion < 6) {
+      // v6: installs created by the v2.0 baseline have sales.item_id NOT NULL,
+      // which makes every quick-item (no catalog item) sale fail.
+      await _relaxSalesItemIdNotNull(db);
     }
   }
 
-  /// Defensive self-healing check: verifies critical columns exist in the active schema
-  /// and automatically adds missing columns without crashing or losing data.
+  /// Adds [column] to [table] if it is missing. Safe to run repeatedly.
+  Future<void> _ensureColumn(
+    DatabaseExecutor db,
+    String table,
+    String column,
+    String definition,
+  ) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    if (cols.any((c) => c['name'] == column)) return;
+    await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+  }
+
+  /// Rebuilds the sales table with a nullable item_id when an older schema
+  /// declared it NOT NULL. SQLite cannot drop a constraint in place.
+  Future<void> _relaxSalesItemIdNotNull(DatabaseExecutor db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(sales)');
+    final itemIdCol = cols.where((c) => c['name'] == 'item_id');
+    if (itemIdCol.isEmpty || itemIdCol.first['notnull'] != 1) return;
+
+    const columns =
+        'id, item_id, quick_label, quantity_sold, total_price, cost_total, '
+        'discount_amount, sold_at, transaction_id, voided';
+    await db.execute('DROP TABLE IF EXISTS sales_v6');
+    await db.execute(_salesTableSql.replaceFirst('CREATE TABLE sales', 'CREATE TABLE sales_v6'));
+    await db.execute('INSERT INTO sales_v6 ($columns) SELECT $columns FROM sales');
+    await db.execute('DROP TABLE sales');
+    await db.execute('ALTER TABLE sales_v6 RENAME TO sales');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sales_transaction ON sales (transaction_id)',
+    );
+  }
+
+  /// Self-healing safety net run on every open: re-applies the idempotent
+  /// column and table checks in case a past migration was interrupted.
+  /// Errors propagate: a half-migrated schema must not fail silently later.
   Future<void> verifySchemaIntegrity(Database db) async {
-    try {
-      final salesCols = await db.rawQuery('PRAGMA table_info(sales)');
-      final hasCostTotal = salesCols.any((c) => c['name'] == 'cost_total');
-      if (!hasCostTotal) {
-        await db.execute(
-          'ALTER TABLE sales ADD COLUMN cost_total REAL DEFAULT 0.0',
-        );
-      }
-      final hasTransactionId =
-          salesCols.any((c) => c['name'] == 'transaction_id');
-      if (!hasTransactionId) {
-        await db.execute('ALTER TABLE sales ADD COLUMN transaction_id TEXT');
-        await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_sales_transaction ON sales (transaction_id)',
-        );
-      }
-      final hasVoided = salesCols.any((c) => c['name'] == 'voided');
-      if (!hasVoided) {
-        await db
-            .execute('ALTER TABLE sales ADD COLUMN voided INTEGER DEFAULT 0');
-      }
-      final hasDiscountAmount =
-          salesCols.any((c) => c['name'] == 'discount_amount');
-      if (!hasDiscountAmount) {
-        await db.execute(
-          'ALTER TABLE sales ADD COLUMN discount_amount REAL DEFAULT 0.0',
-        );
-      }
-      final hasQuickLabel = salesCols.any((c) => c['name'] == 'quick_label');
-      if (!hasQuickLabel) {
-        await db.execute('ALTER TABLE sales ADD COLUMN quick_label TEXT');
-      }
+    await _ensureColumn(db, 'sales', 'cost_total', 'REAL DEFAULT 0.0');
+    await _ensureColumn(db, 'sales', 'transaction_id', 'TEXT');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sales_transaction ON sales (transaction_id)',
+    );
+    await _ensureColumn(db, 'sales', 'voided', 'INTEGER DEFAULT 0');
+    await _ensureColumn(db, 'sales', 'discount_amount', 'REAL DEFAULT 0.0');
+    await _ensureColumn(db, 'sales', 'quick_label', 'TEXT');
 
-      final itemCols = await db.rawQuery('PRAGMA table_info(items)');
-      final hasCostPrice = itemCols.any((c) => c['name'] == 'cost_price');
-      if (!hasCostPrice) {
-        await db.execute(
-          'ALTER TABLE items ADD COLUMN cost_price REAL DEFAULT 0.0',
-        );
-      }
-      final hasExpirationDate =
-          itemCols.any((c) => c['name'] == 'expiration_date');
-      if (!hasExpirationDate) {
-        await db.execute('ALTER TABLE items ADD COLUMN expiration_date TEXT');
-      }
-      final hasParentItemId =
-          itemCols.any((c) => c['name'] == 'parent_item_id');
-      if (!hasParentItemId) {
-        await db.execute('ALTER TABLE items ADD COLUMN parent_item_id TEXT');
-      }
-      final hasPiecesPerUnit =
-          itemCols.any((c) => c['name'] == 'pieces_per_unit');
-      if (!hasPiecesPerUnit) {
-        await db.execute(
-          'ALTER TABLE items ADD COLUMN pieces_per_unit INTEGER DEFAULT 1',
-        );
-      }
+    await _ensureColumn(db, 'items', 'cost_price', 'REAL DEFAULT 0.0');
+    await _ensureColumn(db, 'items', 'expiration_date', 'TEXT');
+    await _ensureColumn(db, 'items', 'parent_item_id', 'TEXT');
+    await _ensureColumn(db, 'items', 'pieces_per_unit', 'INTEGER DEFAULT 1');
 
-      await _createCustomerTables(db);
-      await _createStockMovementsTable(db);
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS app_settings (
-          key TEXT PRIMARY KEY,
-          value TEXT NOT NULL
-        )
-      ''');
-    } catch (_) {
-      // Non-blocking in case tables are not yet created
-    }
+    await _createCustomerTables(db);
+    await _createStockMovementsTable(db);
+    await _createAppSettingsTable(db);
+    await _relaxSalesItemIdNotNull(db);
   }
 
-  /// Test helper: creates full v5 tables.
-  Future<void> createSchema(Database db) => _createDB(db, 5);
+  /// Test helper: creates the full current-version schema (seeded).
+  Future<void> createSchema(Database db) => _createDB(db, schemaVersion);
 
   /// Test helper: triggers upgrade logic.
   Future<void> upgradeSchema(Database db, int oldVersion, int newVersion) =>
@@ -224,53 +218,59 @@ class DatabaseHelper {
       )
     ''');
 
-    await db.execute('''
-      CREATE TABLE sales (
-        id TEXT PRIMARY KEY,
-        item_id TEXT,
-        quick_label TEXT,
-        quantity_sold INTEGER NOT NULL,
-        total_price REAL NOT NULL,
-        cost_total REAL DEFAULT 0.0,
-        discount_amount REAL DEFAULT 0.0,
-        sold_at TEXT NOT NULL,
-        transaction_id TEXT,
-        voided INTEGER DEFAULT 0,
-        FOREIGN KEY (item_id) REFERENCES items (id)
-      )
-    ''');
+    await db.execute(_salesTableSql);
 
     await db.execute(
       'CREATE INDEX idx_sales_transaction ON sales (transaction_id)',
     );
 
-    await db.execute('''
-      CREATE TABLE seasonal_recommendations (
-        id TEXT PRIMARY KEY,
-        month INTEGER NOT NULL,
-        event_name TEXT NOT NULL,
-        product_name TEXT NOT NULL,
-        category TEXT NOT NULL,
-        reason TEXT NOT NULL,
-        urgency INTEGER NOT NULL,
-        weeks_before INTEGER NOT NULL
-      )
-    ''');
+    await db.execute(_seasonalTableSql);
 
     await _createCustomerTables(db);
     await _createStockMovementsTable(db);
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS app_settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      )
-    ''');
+    await _createAppSettingsTable(db);
 
     await seedDatabase(db);
     await seedSeasonalData(db);
   }
 
-  Future<void> _createCustomerTables(Database db) async {
+  static const String _salesTableSql = '''
+    CREATE TABLE sales (
+      id TEXT PRIMARY KEY,
+      item_id TEXT,
+      quick_label TEXT,
+      quantity_sold INTEGER NOT NULL,
+      total_price REAL NOT NULL,
+      cost_total REAL DEFAULT 0.0,
+      discount_amount REAL DEFAULT 0.0,
+      sold_at TEXT NOT NULL,
+      transaction_id TEXT,
+      voided INTEGER DEFAULT 0,
+      FOREIGN KEY (item_id) REFERENCES items (id)
+    )
+  ''';
+
+  static const String _seasonalTableSql = '''
+    CREATE TABLE IF NOT EXISTS seasonal_recommendations (
+      id TEXT PRIMARY KEY,
+      month INTEGER NOT NULL,
+      event_name TEXT NOT NULL,
+      product_name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      urgency INTEGER NOT NULL,
+      weeks_before INTEGER NOT NULL
+    )
+  ''';
+
+  Future<void> _createAppSettingsTable(DatabaseExecutor db) => db.execute('''
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        )
+      ''');
+
+  Future<void> _createCustomerTables(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS customers (
         id TEXT PRIMARY KEY,
@@ -295,7 +295,7 @@ class DatabaseHelper {
     ''');
   }
 
-  Future<void> _createStockMovementsTable(Database db) async {
+  Future<void> _createStockMovementsTable(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS stock_movements (
         id TEXT PRIMARY KEY,
@@ -420,8 +420,12 @@ class DatabaseHelper {
         final price = (itemRow['price'] as num).toDouble();
         final cost = (itemRow['cost_price'] as num).toDouble();
         final qty = 1 + random.nextInt(3);
+        // Each demo sale is its own receipt so it shows in Sales History
+        // and counts correctly in reports.
+        final saleId = newId();
         await db.insert('sales', {
-          'id': newId(),
+          'id': saleId,
+          'transaction_id': saleId,
           'item_id': itemId,
           'quantity_sold': qty,
           'total_price': qty * price,
@@ -701,6 +705,15 @@ class DatabaseHelper {
       await txn.delete('customers');
       await txn.delete('items');
     });
+  }
+
+  /// Writes a consistent copy of the live database to [destPath]. Committed
+  /// pages still sitting in the WAL file are checkpointed into the main file
+  /// first, so the copy includes the most recent sales.
+  Future<void> createBackupCopy(String destPath) async {
+    final db = await database;
+    await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    await File(await getDatabasePath()).copy(destPath);
   }
 
   /// Returns the path of the underlying SQLite database file (for backup).

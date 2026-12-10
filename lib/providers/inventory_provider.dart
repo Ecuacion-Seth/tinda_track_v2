@@ -23,9 +23,9 @@ class InventoryProvider extends ChangeNotifier {
   bool get isLoadingMore => _isLoadingMore;
   bool get hasMore => _hasMore;
   String? get error => _error;
-  int get totalItems => _items.length;
-  int get lowStockCount =>
-      _items.where((i) => i.quantity <= i.lowStockThreshold).length;
+  // Note: [items] holds only the pages loaded so far. For whole-catalog
+  // counts use SalesRepository.getDashboardStats(); to search, use
+  // ItemRepository.getItemsPaged(query:).
 
   /// Resolves a category id to its display name (falls back to the raw id).
   String categoryName(String categoryId) {
@@ -33,18 +33,6 @@ class InventoryProvider extends ChangeNotifier {
       if (category.id == categoryId) return category.name;
     }
     return categoryId;
-  }
-
-  List<Item> search(String query) {
-    if (query.trim().isEmpty) return items;
-    final q = query.trim().toLowerCase();
-    return _items
-        .where(
-          (i) =>
-              i.name.toLowerCase().contains(q) ||
-              (i.barcode ?? '').toLowerCase().contains(q),
-        )
-        .toList();
   }
 
   Future<void> refresh() async {

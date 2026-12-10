@@ -12,8 +12,57 @@ import 'screens/main_nav.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await DatabaseHelper.instance.database;
+  try {
+    await DatabaseHelper.instance.database;
+  } catch (e) {
+    // Opening or migrating the database failed. Show the reason instead of
+    // crashing to a blank screen; the data file is left untouched.
+    runApp(_StartupErrorApp(error: e));
+    return;
+  }
   runApp(const TindaTrackApp());
+}
+
+class _StartupErrorApp extends StatelessWidget {
+  final Object error;
+
+  const _StartupErrorApp({required this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                const SizedBox(height: 16),
+                const Text(
+                  'TindaTrack could not open its database',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Your data has not been deleted. Close and reopen the app. '
+                  'If this keeps happening, take a screenshot of the message below.',
+                ),
+                const SizedBox(height: 16),
+                SelectableText(
+                  '$error',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class TindaTrackApp extends StatelessWidget {

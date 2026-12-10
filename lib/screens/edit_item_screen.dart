@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../models/item.dart';
 import '../providers/inventory_provider.dart';
+import '../repositories/item_repository.dart';
 import 'restock_scan_screen.dart';
 
 class EditItemScreen extends StatefulWidget {
@@ -34,6 +35,22 @@ class _EditItemScreenState extends State<EditItemScreen> {
 
   InventoryProvider get inventory => context.read<InventoryProvider>();
 
+  /// Parent (wholesale) candidates come from the whole catalog, not the
+  /// inventory screen's first page, so any box can be linked.
+  List<Item> _parentCandidates = const [];
+  bool _parentsLoaded = false;
+
+  Future<void> _loadParentCandidates() async {
+    final all = await context.read<ItemRepository>().getAllItems();
+    if (!mounted) return;
+    setState(() {
+      _parentCandidates = all
+          .where((i) => i.parentItemId == null || i.parentItemId!.isEmpty)
+          .toList();
+      _parentsLoaded = true;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -53,6 +70,7 @@ class _EditItemScreenState extends State<EditItemScreen> {
     if (item.expirationDate != null) {
       _expirationDate = DateTime.tryParse(item.expirationDate!);
     }
+    _loadParentCandidates();
   }
 
   @override
@@ -313,8 +331,12 @@ class _EditItemScreenState extends State<EditItemScreen> {
                         ),
                   ),
                   const SizedBox(height: 8),
-                  DropdownButtonFormField<String?>(
-                    initialValue: _parentItemId,
+                  // Built only once the catalog is loaded: a value missing from
+                  // `items` would trip DropdownButtonFormField's assertion.
+                  if (_parentsLoaded) DropdownButtonFormField<String?>(
+                    initialValue: _parentCandidates.any((p) => p.id == _parentItemId)
+                        ? _parentItemId
+                        : null,
                     decoration: const InputDecoration(
                       labelText: 'Parent Wholesale Pack/Box (Optional)',
                       helperText: 'Link to a parent box if this item is sold per piece (tingi)',
@@ -325,12 +347,8 @@ class _EditItemScreenState extends State<EditItemScreen> {
                         value: null,
                         child: Text('None (Independent Item)'),
                       ),
-                      ...context
-                          .watch<InventoryProvider>()
-                          .items
-                          .where((i) =>
-                              i.id != widget.item.id &&
-                              (i.parentItemId == null || i.parentItemId!.isEmpty))
+                      ..._parentCandidates
+                          .where((i) => i.id != widget.item.id)
                           .map(
                             (parent) => DropdownMenuItem<String?>(
                               value: parent.id,

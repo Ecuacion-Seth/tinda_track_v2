@@ -33,15 +33,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _isLoading = true;
   double _todaysRevenue = 0;
   double _todaysProfit = 0;
+  // Whole-catalog counts from SQL (the inventory list only holds one page).
+  int _totalItems = 0;
+  int _lowStockCount = 0;
   int _expiringCount = 0;
   List<DailySalePoint> _last7Days = [];
   List<double> _projections = [];
   List<_Insight> _insights = [];
 
+  late final InventoryProvider _inventory;
+  bool _countsInFlight = false;
+
   @override
   void initState() {
     super.initState();
+    _inventory = context.read<InventoryProvider>();
+    // Keep the item tiles current when stock changes elsewhere in the app.
+    _inventory.addListener(_refreshCounts);
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _inventory.removeListener(_refreshCounts);
+    super.dispose();
+  }
+
+  Future<void> _refreshCounts() async {
+    if (_countsInFlight || _inventory.isLoading) return;
+    _countsInFlight = true;
+    try {
+      final stats = await context.read<SalesRepository>().getDashboardStats();
+      if (!mounted) return;
+      setState(() {
+        _totalItems = stats.totalItems;
+        _lowStockCount = stats.lowStockCount;
+        _expiringCount = stats.expiringItemCount;
+      });
+    } catch (_) {
+      // Counts refresh again on the next change or pull-to-refresh.
+    } finally {
+      _countsInFlight = false;
+    }
   }
 
   Future<void> _loadData() async {
@@ -72,6 +105,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       setState(() {
         _todaysRevenue = stats.todaysRevenue;
         _todaysProfit = stats.todaysProfit;
+        _totalItems = stats.totalItems;
+        _lowStockCount = stats.lowStockCount;
         _expiringCount = stats.expiringItemCount;
         _last7Days = daily;
         _projections = forecast.projections;
@@ -235,7 +270,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         child: StatCard(
                           icon: Icons.inventory_2,
                           label: 'Total Items',
-                          value: '${inventory.totalItems}',
+                          value: '$_totalItems',
                           color: Colors.teal,
                         ),
                       ),
@@ -243,8 +278,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         child: StatCard(
                           icon: Icons.warning_amber_rounded,
                           label: 'Low Stock',
-                          value: '${inventory.lowStockCount}',
-                          color: inventory.lowStockCount > 0
+                          value: '$_lowStockCount',
+                          color: _lowStockCount > 0
                               ? Colors.red.shade400
                               : Colors.grey,
                         ),

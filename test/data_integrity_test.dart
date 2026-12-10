@@ -134,13 +134,14 @@ void main() {
     });
 
     test('unknown customer rolls back the whole sale', () async {
+      final before = (await salesRepo.getTransactions(limit: 100000)).length;
       cart.addItem((await itemRepo.getItemById(itemId))!, quantity: 2);
       expect(await cart.checkout(utangCustomerId: 'ghost'), isFalse);
 
       expect(cart.status, CheckoutStatus.failure);
       expect(await stockOf(itemId), 10);
-      final todays = await salesRepo.getTransactions();
-      expect(todays.where((t) => t.total == 40.0 && t.lineCount == 1), isEmpty);
+      final after = (await salesRepo.getTransactions(limit: 100000)).length;
+      expect(after, before);
     });
 
     test('voiding an utang sale reverses the debt once', () async {
@@ -172,6 +173,43 @@ void main() {
 
       expect(await salesRepo.voidTransaction(cart.lastTransactionId!), isTrue);
       expect(await debtOf(customerId), 50.0);
+    });
+  });
+
+  group('Reports and history', () {
+    test('monthly transactions count receipts, not lines', () async {
+      final now = DateTime.now();
+      final before =
+          (await salesRepo.getMonthlySummary(now.year, now.month)).transactions;
+
+      // One receipt with two lines (catalog item + quick item).
+      cart.addItem((await itemRepo.getItemById(itemId))!);
+      cart.addQuickItem(label: 'Ice Candy', price: 5);
+      expect(await cart.checkout(), isTrue);
+
+      final after =
+          (await salesRepo.getMonthlySummary(now.year, now.month)).transactions;
+      expect(after - before, 1);
+    });
+
+    test('seeded demo sales appear in sales history', () async {
+      final history = await salesRepo.getTransactions(limit: 5);
+      expect(history, isNotEmpty);
+    });
+  });
+
+  group('Customers', () {
+    test('cannot delete a customer who still owes money', () async {
+      await itemRepo.recordDebtTransaction(
+        customerId: customerId,
+        amount: 30,
+        type: 'charge',
+      );
+      expect(
+        () => itemRepo.deleteCustomer(customerId),
+        throwsA(isA<StateError>()),
+      );
+      expect(await debtOf(customerId), 30.0);
     });
   });
 }
