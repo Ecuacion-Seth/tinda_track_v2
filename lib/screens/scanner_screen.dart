@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -12,6 +14,7 @@ import '../utils/camera_handoff.dart';
 import '../widgets/ai_photo_scanner.dart';
 import '../widgets/dialogs/receipt_dialog.dart';
 import '../widgets/pos/receipt_panel.dart';
+import '../widgets/scanner/scan_line.dart';
 import '../widgets/scanner/viewfinder_corners.dart';
 import '../widgets/sheets/checkout_sheet.dart';
 import '../widgets/sheets/quick_item_sheet.dart';
@@ -36,10 +39,20 @@ class _ScannerScreenState extends State<ScannerScreen> {
   _ScanMode _mode = _ScanMode.barcode;
 
   MobileScannerController? _scannerController;
+  /// The barcode added most recently, and when the camera last saw it.
+  /// While it keeps being seen it is the same swipe; once it has been out of
+  /// view for [_sameItemGap], scanning it again adds another one.
   String? _lastBarcode;
-  DateTime _lastScanTime = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastSeenTime = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _sameItemGap = Duration(milliseconds: 800);
   bool _isProcessingScan = false;
   bool _torchOn = false;
+
+  /// Result of the last barcode read, shown on the viewfinder for a moment
+  /// (green = added, red/orange = problem). Null while live scanning.
+  String? _scanResultText;
+  Color? _scanResultColor;
+  Timer? _scanResultTimer;
 
   /// True until the AI photo scanner (or another screen's camera) has
   /// released the camera, so the barcode scanner doesn't start on a busy one.
@@ -65,6 +78,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
 
   @override
   void dispose() {
+    _scanResultTimer?.cancel();
     _releaseBarcodeCamera();
     super.dispose();
   }
@@ -106,8 +120,11 @@ class _ScannerScreenState extends State<ScannerScreen> {
         BarcodeFormat.upcE,
         BarcodeFormat.code128,
       ],
-      detectionSpeed: DetectionSpeed.noDuplicates,
-      detectionTimeoutMs: 1200,
+      // normal (not noDuplicates): noDuplicates never reports the same code
+      // twice in a row, so a second can of the same item couldn't be scanned.
+      // Repeats within one swipe are filtered by _onBarcodeDetected instead.
+      detectionSpeed: DetectionSpeed.normal,
+      detectionTimeoutMs: 250,
     );
   }
 
@@ -124,12 +141,30 @@ class _ScannerScreenState extends State<ScannerScreen> {
   // Add to cart (single shared implementation for barcode + AI flows)
   // ------------------------------------------------------------------
 
+  /// Flashes [text] on the viewfinder in [color], then returns to the
+  /// live "Scanning…" state.
+  void _showScanResult(String text, Color color) {
+    _scanResultTimer?.cancel();
+    setState(() {
+      _scanResultText = text;
+      _scanResultColor = color;
+    });
+    _scanResultTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (!mounted) return;
+      setState(() {
+        _scanResultText = null;
+        _scanResultColor = null;
+      });
+    });
+  }
+
   void _addToCart(Item item) {
     final messenger = ScaffoldMessenger.of(context);
     final cart = context.read<CartProvider>();
 
     if (item.isOutOfStock) {
       HapticFeedback.heavyImpact();
+      _showScanResult('${item.name} is out of stock', Colors.red);
       messenger.showSnackBar(
         SnackBar(
           content: Text('${item.name} is OUT OF STOCK'),
@@ -143,6 +178,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
     final added = cart.addItem(item);
     if (!added) {
       HapticFeedback.heavyImpact();
+      _showScanResult('Only ${item.quantity} in stock', Colors.orange);
       messenger.showSnackBar(
         SnackBar(
           content: Text('Only ${item.quantity} of ${item.name} in stock'),
@@ -153,14 +189,10 @@ class _ScannerScreenState extends State<ScannerScreen> {
       return;
     }
 
+    // The viewfinder flash replaces the old snackbar, which covered the
+    // receipt panel.
     HapticFeedback.mediumImpact();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('${item.name} added to receipt'),
-        duration: const Duration(milliseconds: 800),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    _showScanResult('${item.name} added', Colors.green);
   }
 
   // ------------------------------------------------------------------
@@ -168,22 +200,26 @@ class _ScannerScreenState extends State<ScannerScreen> {
   // ------------------------------------------------------------------
 
   Future<void> _onBarcodeDetected(BarcodeCapture capture) async {
-    if (_isProcessingScan || _mode != _ScanMode.barcode) return;
+    if (_mode != _ScanMode.barcode) return;
+    final now = DateTime.now();
 
     for (final barcode in capture.barcodes) {
       final code = barcode.rawValue;
       if (code == null || code.isEmpty) continue;
 
-      // Debounce duplicate reads of the same code.
-      if (code == _lastBarcode &&
-          DateTime.now().difference(_lastScanTime) <
-              const Duration(milliseconds: 1500)) {
-        continue;
+      // Same code seen again without a gap: still the same swipe. Keep
+      // extending the window while it stays in view, so holding a product
+      // in front of the camera adds it only once.
+      if (code == _lastBarcode) {
+        final sameSwipe = now.difference(_lastSeenTime) < _sameItemGap;
+        _lastSeenTime = now;
+        if (sameSwipe) continue;
       }
+      if (_isProcessingScan) continue;
 
       _isProcessingScan = true;
       _lastBarcode = code;
-      _lastScanTime = DateTime.now();
+      _lastSeenTime = now;
 
       try {
         final repo = context.read<ItemRepository>();
@@ -406,22 +442,47 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     onRetry: _retryBarcodeCamera,
                   ),
                 ),
-                // Viewfinder HUD frame
+                // Viewfinder HUD frame: amber while scanning, flashes the
+                // result colour when a barcode is read.
                 Align(
                   alignment: Alignment.center,
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
                     width: 250,
                     height: 150,
                     decoration: BoxDecoration(
-                      border: Border.all(color: Colors.amber, width: 3),
+                      color: _scanResultColor?.withValues(alpha: 0.18),
+                      border: Border.all(
+                        color: _scanResultColor ?? Colors.amber,
+                        width: 3,
+                      ),
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                 ),
                 // Corner brackets for better visual framing
-                const Align(
+                Align(
                   alignment: Alignment.center,
-                  child: ViewfinderCorners(),
+                  child: ViewfinderCorners(
+                    color: _scanResultColor ?? Colors.amberAccent,
+                  ),
+                ),
+                // Moving line = "the scanner is live".
+                if (_scanResultText == null)
+                  const Align(
+                    alignment: Alignment.center,
+                    child: IgnorePointer(child: ScanLine()),
+                  ),
+                // Status pill under the viewfinder.
+                Align(
+                  alignment: Alignment.center,
+                  child: Transform.translate(
+                    offset: const Offset(0, 75 + 26),
+                    child: _ScanStatusPill(
+                      text: _scanResultText,
+                      color: _scanResultColor,
+                    ),
+                  ),
                 ),
                 // Torch toggle
                 Positioned(
@@ -483,6 +544,63 @@ class _BarcodeCameraError extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Scanning…" while live; the result of the last read, briefly, after one.
+class _ScanStatusPill extends StatelessWidget {
+  const _ScanStatusPill({this.text, this.color});
+
+  final String? text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final scanning = text == null;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 150),
+      child: Container(
+        key: ValueKey(text),
+        constraints: const BoxConstraints(maxWidth: 280),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: scanning ? Colors.black54 : color,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (scanning)
+              const SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+            else
+              Icon(
+                color == Colors.green ? Icons.check_circle : Icons.error,
+                color: Colors.white,
+                size: 16,
+              ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                text ?? 'Scanning… hold the barcode in the box',
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
