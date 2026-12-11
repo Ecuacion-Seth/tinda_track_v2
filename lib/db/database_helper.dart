@@ -20,7 +20,32 @@ class DatabaseHelper {
   final _uuid = const Uuid();
 
   /// Current schema version. Bump together with a new `_upgradeDB` step.
-  static const int schemaVersion = 6;
+  static const int schemaVersion = 7;
+
+  /// Built-in categories, grouped the way sari-sari stock is usually
+  /// shelved. Ids are stable: the v7 migration adds any missing ones to
+  /// existing installs without touching their items.
+  static const Map<String, String> defaultCategories = {
+    'cat_drinks': 'Beverages',
+    'cat_snacks': 'Snacks',
+    'cat_canned': 'Canned Goods',
+    'cat_essentials': 'Daily Essentials',
+    'cat_noodles': 'Instant Noodles',
+    'cat_coffee': 'Coffee & Powdered Drinks',
+    'cat_dairy': 'Milk & Dairy',
+    'cat_rice': 'Rice & Grains',
+    'cat_bread': 'Bread & Pastries',
+    'cat_condiments': 'Condiments & Cooking',
+    'cat_candy': 'Candies & Sweets',
+    'cat_frozen': 'Frozen & Chilled',
+    'cat_personal': 'Personal Care',
+    'cat_household': 'Household & Cleaning',
+    'cat_baby': 'Baby Care',
+    'cat_medicine': 'Medicines & First Aid',
+    'cat_school': 'School & Office Supplies',
+    'cat_tobacco_alcohol': 'Cigarettes & Alcohol',
+    'cat_others': 'Others',
+  };
 
   late final ItemDao itemDao = ItemDao(() => database);
   late final SalesDao salesDao = SalesDao(() => database);
@@ -128,6 +153,29 @@ class DatabaseHelper {
       // v6: installs created by the v2.0 baseline have sales.item_id NOT NULL,
       // which makes every quick-item (no catalog item) sale fail.
       await _relaxSalesItemIdNotNull(db);
+    }
+    if (oldVersion < 7) {
+      // v7: a fuller set of built-in categories. Existing items stay where
+      // they are; only missing categories are added.
+      await _insertDefaultCategories(db);
+    }
+  }
+
+  /// Inserts every [defaultCategories] entry that isn't there yet, by id or
+  /// by name, so an install that already has e.g. "Snacks" under another id
+  /// doesn't get a second one.
+  Future<void> _insertDefaultCategories(DatabaseExecutor db) async {
+    final existingNames = {
+      for (final row in await db.query('categories', columns: ['name']))
+        (row['name'] as String).trim().toLowerCase(),
+    };
+    for (final entry in defaultCategories.entries) {
+      if (existingNames.contains(entry.value.toLowerCase())) continue;
+      await db.insert(
+        'categories',
+        {'id': entry.key, 'name': entry.value},
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
     }
   }
 
@@ -347,36 +395,27 @@ class DatabaseHelper {
   }
 
   Future<void> seedDatabase(Database db) async {
-    final categories = {
-      'cat_drinks': 'Beverages',
-      'cat_snacks': 'Snacks',
-      'cat_canned': 'Canned Goods',
-      'cat_essentials': 'Daily Essentials',
-    };
-
-    for (final entry in categories.entries) {
-      await db.insert('categories', {'id': entry.key, 'name': entry.value});
-    }
+    await _insertDefaultCategories(db);
 
     final now = DateTime.now().toIso8601String();
     // (name, categoryId, price, costPrice, qty, barcode)
     final items = [
-      ('Bear Brand Swak 33g', 'cat_drinks', 15.0, 10.0, 45, '4800361397003'),
-      ('Milo Sachet 24g', 'cat_drinks', 10.0, 7.0, 60, '4800361365286'),
+      ('Bear Brand Swak 33g', 'cat_dairy', 15.0, 10.0, 45, '4800361397003'),
+      ('Milo Sachet 24g', 'cat_coffee', 10.0, 7.0, 60, '4800361365286'),
       ('Skyflakes Crackers', 'cat_snacks', 8.0, 5.0, 100, '4800016644445'),
       ('Piattos Cheese', 'cat_snacks', 18.0, 12.0, 25, '4800016252015'),
-      ('Lucky Me Pancit Canton Original', 'cat_essentials', 16.0, 11.0, 40, ''),
-      ('Lucky Me Pancit Canton Chilimansi', 'cat_essentials', 16.0, 11.0, 50, ''),
+      ('Lucky Me Pancit Canton Original', 'cat_noodles', 16.0, 11.0, 40, ''),
+      ('Lucky Me Pancit Canton Chilimansi', 'cat_noodles', 16.0, 11.0, 50, ''),
       ('Century Tuna Flakes in Oil 155g', 'cat_canned', 35.0, 25.0, 15, ''),
       ('555 Sardines in Tomato Sauce', 'cat_canned', 22.0, 15.0, 30, ''),
-      ('Nescafe Original Sachet', 'cat_drinks', 7.0, 4.5, 80, ''),
-      ('Kopiko Blanca', 'cat_drinks', 8.0, 5.0, 70, ''),
+      ('Nescafe Original Sachet', 'cat_coffee', 7.0, 4.5, 80, ''),
+      ('Kopiko Blanca', 'cat_coffee', 8.0, 5.0, 70, ''),
       ('Magic Flakes', 'cat_snacks', 8.0, 5.0, 4, ''),
       ('Fita Crackers', 'cat_snacks', 8.0, 5.0, 20, ''),
       ('Coke Mismo', 'cat_drinks', 20.0, 13.0, 24, ''),
       ('Sprite Mismo', 'cat_drinks', 20.0, 13.0, 12, ''),
-      ('Datu Puti Vinegar 200ml', 'cat_essentials', 15.0, 10.0, 10, ''),
-      ('Silver Swan Soy Sauce 200ml', 'cat_essentials', 15.0, 10.0, 3, ''),
+      ('Datu Puti Vinegar 200ml', 'cat_condiments', 15.0, 10.0, 10, ''),
+      ('Silver Swan Soy Sauce 200ml', 'cat_condiments', 15.0, 10.0, 3, ''),
     ];
 
     for (final (name, cat, price, cost, qty, barcode) in items) {

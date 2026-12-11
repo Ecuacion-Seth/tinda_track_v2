@@ -405,7 +405,7 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
     return Stack(
       fit: StackFit.expand,
       children: [
-        CameraPreview(_controller!),
+        _CoverPreview(controller: _controller!),
         Align(
           alignment: Alignment.center,
           child: IgnorePointer(
@@ -724,6 +724,37 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Camera preview that fills its box without distortion.
+///
+/// [CameraPreview] keeps the sensor's aspect ratio only under loose
+/// constraints; in a `StackFit.expand` it is forced to the box's shape and
+/// the image stretches (things look too wide). Here the preview is laid out
+/// at its true portrait size and scaled to cover the box, cropping the
+/// overflow, like the barcode scanner and the phone's camera app.
+class _CoverPreview extends StatelessWidget {
+  const _CoverPreview({required this.controller});
+
+  final CameraController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = controller.value.previewSize;
+    if (size == null) return CameraPreview(controller);
+    // previewSize is reported in landscape (sensor) orientation.
+    final portrait = Size(size.shortestSide, size.longestSide);
+    return ClipRect(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: portrait.width,
+          height: portrait.height,
+          child: CameraPreview(controller),
         ),
       ),
     );

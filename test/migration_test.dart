@@ -137,6 +137,23 @@ void main() {
     });
     expect((await db.query('sales')).length, 2);
 
+    // v7: the fuller default category set is added, the store's own
+    // "Snacks" (cat_1) is kept and not duplicated, and items don't move.
+    final cats = await db.query('categories');
+    final names = cats.map((c) => c['name'] as String).toList();
+    expect(names.where((n) => n == 'Snacks').length, 1);
+    expect(cats.firstWhere((c) => c['name'] == 'Snacks')['id'], 'cat_1');
+    expect(
+      names.toSet().containsAll(
+        DatabaseHelper.defaultCategories.values.toSet()..remove('Snacks'),
+      ),
+      isTrue,
+    );
+    expect(
+      (await db.query('items')).every((i) => i['category_id'] == 'cat_1'),
+      isTrue,
+    );
+
     await db.close();
   });
 }
