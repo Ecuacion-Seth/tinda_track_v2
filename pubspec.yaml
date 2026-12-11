@@ -1,7 +1,7 @@
 name: tinda_track_v2
 description: "TindaTrack v2 - Inventory & POS Management for Retail Stores."
 publish_to: 'none'
-version: 2.1.2+4
+version: 2.2.0+5
 
 environment:
   sdk: ^3.13.0
