@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../models/item.dart';
 import '../providers/inventory_provider.dart';
 import '../repositories/item_repository.dart';
+import '../utils/camera_handoff.dart';
 import 'restock_scan_screen.dart';
 
 class EditItemScreen extends StatefulWidget {
@@ -420,7 +421,8 @@ class _BarcodeSheetState extends State<_BarcodeSheet> {
 
   @override
   void dispose() {
-    unawaited(_controller?.dispose());
+    final controller = _controller;
+    if (controller != null) CameraHandoff.registerRelease(controller.dispose());
     super.dispose();
   }
 

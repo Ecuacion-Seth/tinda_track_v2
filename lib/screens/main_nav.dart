@@ -16,18 +16,22 @@ class MainNavScreen extends StatefulWidget {
 class _MainNavScreenState extends State<MainNavScreen> {
   int _currentIndex = 0;
 
-  static const _screens = [
-    DashboardScreen(),
-    InventoryScreen(),
-    ScannerScreen(),
-    SalesHistoryScreen(),
-    CustomersScreen(),
-  ];
+  static const _cashierIndex = 2;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: _currentIndex, children: _screens),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: [
+          const DashboardScreen(),
+          const InventoryScreen(),
+          // Only hold the camera while the Cashier tab is showing.
+          ScannerScreen(isActive: _currentIndex == _cashierIndex),
+          const SalesHistoryScreen(),
+          const CustomersScreen(),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (index) => setState(() => _currentIndex = index),

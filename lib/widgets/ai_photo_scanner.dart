@@ -13,6 +13,7 @@ import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
 import '../repositories/item_repository.dart';
 import '../services/object_detection_service.dart';
+import '../utils/camera_handoff.dart';
 import '../utils/item_matcher.dart';
 
 enum _ScanStage { idle, processing, review }
@@ -43,6 +44,10 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
     with WidgetsBindingObserver {
   CameraController? _controller;
   bool _isCameraReady = false;
+
+  /// In-flight [_initializeCamera]; awaited on dispose so a camera that is
+  /// still opening is released before the barcode scanner takes over.
+  Future<void>? _initFuture;
   String? _errorMessage;
 
   final ObjectDetectionService _objectDetection = ObjectDetectionService();
@@ -59,13 +64,15 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _initializeCamera();
+    _initFuture = _initializeCamera();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _controller?.dispose();
+    _releaseCamera();
+    final init = _initFuture;
+    if (init != null) CameraHandoff.registerRelease(init);
     _objectDetection.close();
     _textRecognizer?.close();
     super.dispose();
@@ -74,17 +81,26 @@ class _AiPhotoScannerState extends State<AiPhotoScanner>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive && _controller != null) {
-      _controller!.dispose();
-      _controller = null;
+      _releaseCamera();
       if (mounted) setState(() => _isCameraReady = false);
     } else if (state == AppLifecycleState.resumed &&
         !_isCameraReady &&
         _errorMessage == null) {
-      _initializeCamera();
+      _initFuture = _initializeCamera();
     }
   }
 
+  /// Closes the camera and tells [CameraHandoff] when it is actually free.
+  void _releaseCamera() {
+    final controller = _controller;
+    _controller = null;
+    if (controller != null) CameraHandoff.registerRelease(controller.dispose());
+  }
+
   Future<void> _initializeCamera() async {
+    // The barcode scanner may still be closing the camera.
+    await CameraHandoff.waitForRelease();
+    if (!mounted) return;
     try {
       final cameras = await availableCameras();
       final back = cameras.firstWhere(

@@ -8,6 +8,7 @@ import '../models/item.dart';
 import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
 import '../repositories/item_repository.dart';
+import '../utils/camera_handoff.dart';
 import '../widgets/ai_photo_scanner.dart';
 import '../widgets/dialogs/receipt_dialog.dart';
 import '../widgets/pos/receipt_panel.dart';
@@ -20,7 +21,12 @@ import 'customers_screen.dart';
 enum _ScanMode { barcode, aiPhoto }
 
 class ScannerScreen extends StatefulWidget {
-  const ScannerScreen({super.key});
+  const ScannerScreen({super.key, this.isActive = true});
+
+  /// Whether the Cashier tab is the one on screen. The tabs live in an
+  /// IndexedStack, so this screen stays mounted in the background; the camera
+  /// is only held while it is active.
+  final bool isActive;
 
   @override
   State<ScannerScreen> createState() => _ScannerScreenState();
@@ -35,10 +41,60 @@ class _ScannerScreenState extends State<ScannerScreen> {
   bool _isProcessingScan = false;
   bool _torchOn = false;
 
+  /// True until the AI photo scanner (or another screen's camera) has
+  /// released the camera, so the barcode scanner doesn't start on a busy one.
+  bool _waitingForCamera = true;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isActive) _openBarcodeCameraWhenFree();
+  }
+
+  @override
+  void didUpdateWidget(ScannerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive == widget.isActive) return;
+    // Left the tab: free the camera (the AI scanner is unmounted by build).
+    // Came back: reopen it once whatever else used it has let go.
+    _releaseBarcodeCamera();
+    _torchOn = false;
+    _waitingForCamera = true;
+    if (widget.isActive) _openBarcodeCameraWhenFree();
+  }
+
   @override
   void dispose() {
-    _scannerController?.dispose();
+    _releaseBarcodeCamera();
     super.dispose();
+  }
+
+  /// Closes the barcode camera and tells [CameraHandoff] when it is free.
+  void _releaseBarcodeCamera() {
+    final controller = _scannerController;
+    _scannerController = null;
+    if (controller != null) CameraHandoff.registerRelease(controller.dispose());
+  }
+
+  /// Shows the barcode scanner once the camera is free. Waits until after
+  /// the current frame, because the AI scanner registers its release when it
+  /// is disposed, which happens while that frame is finalized.
+  void _openBarcodeCameraWhenFree() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await CameraHandoff.waitForRelease();
+      if (mounted && widget.isActive && _mode == _ScanMode.barcode) {
+        setState(() => _waitingForCamera = false);
+      }
+    });
+  }
+
+  void _retryBarcodeCamera() {
+    _releaseBarcodeCamera();
+    setState(() {
+      _waitingForCamera = true;
+      _torchOn = false;
+    });
+    _openBarcodeCameraWhenFree();
   }
 
   MobileScannerController get scannerController {
@@ -290,12 +346,17 @@ class _ScannerScreenState extends State<ScannerScreen> {
                   final next = selection.first;
                   if (next != _mode) {
                     if (_mode == _ScanMode.barcode) {
-                      _scannerController?.dispose();
-                      _scannerController = null;
+                      _releaseBarcodeCamera();
                       _lastBarcode = null;
                       _torchOn = false;
                     }
-                    setState(() => _mode = next);
+                    setState(() {
+                      _mode = next;
+                      _waitingForCamera = next == _ScanMode.barcode;
+                    });
+                    if (next == _ScanMode.barcode) {
+                      _openBarcodeCameraWhenFree();
+                    }
                   }
                 },
               ),
@@ -315,8 +376,15 @@ class _ScannerScreenState extends State<ScannerScreen> {
   }
 
   Widget _buildScannerArea() {
+    if (!widget.isActive) return const ColoredBox(color: Colors.black);
     switch (_mode) {
       case _ScanMode.barcode:
+        if (_waitingForCamera) {
+          return const ColoredBox(
+            color: Colors.black,
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
         return LayoutBuilder(
           builder: (context, constraints) {
             final scanWindow = Rect.fromCenter(
@@ -329,10 +397,14 @@ class _ScannerScreenState extends State<ScannerScreen> {
               fit: StackFit.expand,
               children: [
                 MobileScanner(
-                  key: ValueKey(_mode),
+                  // A retry creates a new controller; give it a fresh widget.
+                  key: ObjectKey(scannerController),
                   controller: scannerController,
                   scanWindow: scanWindow,
                   onDetect: _onBarcodeDetected,
+                  errorBuilder: (context, error) => _BarcodeCameraError(
+                    onRetry: _retryBarcodeCamera,
+                  ),
                 ),
                 // Viewfinder HUD frame
                 Align(
@@ -376,5 +448,43 @@ class _ScannerScreenState extends State<ScannerScreen> {
       case _ScanMode.aiPhoto:
         return const AiPhotoScanner(key: ValueKey(_ScanMode.aiPhoto));
     }
+  }
+}
+
+/// Shown when the barcode camera fails to start (for example, another app
+/// is using it). Retry closes and reopens it.
+class _BarcodeCameraError extends StatelessWidget {
+  const _BarcodeCameraError({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: Colors.black,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.no_photography, color: Colors.white70, size: 40),
+              const SizedBox(height: 12),
+              const Text(
+                "The camera couldn't start.",
+                style: TextStyle(color: Colors.white),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
